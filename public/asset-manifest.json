@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "assets": [
+    { "id": "social-card", "source": "social-card.png, captured from the Three.js experience", "creator": "Original project artwork", "license": "Original project asset", "dimensions": "1200x630 PNG" },
+    { "id": "landscapes-and-carriage", "source": "src/Scene3D.ts and src/scene/*", "creator": "Original project geometry and shaders", "license": "Original project asset", "dimensions": "Responsive endless-scroll WebGL world, capped device pixel ratio" },
+    { "id": "canvas-fallback", "source": "src/LegacyScene.tsx", "creator": "Original project artwork", "license": "Original project asset", "dimensions": "1200x540 logical canvas, responsive" },
+    { "id": "ticket", "source": "src/ticket.ts", "creator": "Original project artwork", "license": "Original project asset", "dimensions": "1200x800 and 1080x1920 PNG" },
+    { "id": "rail-ambience", "source": "src/audio.ts", "creator": "Original project synthesis", "license": "Original project asset", "dimensions": "Procedural stereo Web Audio rail cadence and route ambience" },
+    { "id": "dm-sans", "source": "@fontsource/dm-sans", "creator": "Colophon Foundry", "license": "SIL Open Font License 1.1", "dimensions": "Latin WOFF2 / WOFF, 400 and 500" },
+    { "id": "cormorant-garamond", "source": "@fontsource/cormorant-garamond", "creator": "Christian Thalmann", "license": "SIL Open Font License 1.1", "dimensions": "Latin WOFF2 / WOFF, 400, 400 italic and 600" },
+    { "id": "icons", "source": "lucide-react", "creator": "Lucide contributors", "license": "ISC", "dimensions": "Vector SVG" }
+  ]
+}

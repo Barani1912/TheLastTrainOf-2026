@@ -1,0 +1,757 @@
+/* Full-viewport 3-row architectural HUD layered cleanly over the moving 3D train world. */
+.app {
+  position: relative;
+  min-height: 100dvh;
+  height: 100dvh;
+  width: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 0 clamp(18px, 3.6vw, 48px);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Soft localized legibility scrims that leave the moving 3D train crystal clear */
+.app::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 56% 66% at 16% 32%, rgba(5, 12, 20, 0.78) 0%, rgba(5, 12, 20, 0.42) 55%, transparent 100%),
+    linear-gradient(180deg, rgba(6, 14, 23, 0.62) 0%, transparent 16%, transparent 68%, rgba(6, 14, 23, 0.8) 100%);
+}
+
+.aboard::after {
+  background:
+    radial-gradient(ellipse 46% 42% at 15% 20%, rgba(5, 12, 20, 0.74) 0%, rgba(5, 12, 20, 0.32) 56%, transparent 100%),
+    linear-gradient(180deg, rgba(6, 14, 23, 0.56) 0%, transparent 16%, transparent 72%, rgba(6, 14, 23, 0.8) 100%);
+}
+
+.experience {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: #08121c;
+  pointer-events: none;
+}
+
+.scene-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.landscape {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Row 1: Header */
+.site-header {
+  position: relative;
+  z-index: 4;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(206, 224, 220, 0.12);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-align: left;
+  padding: 0;
+}
+
+.brand-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--gold);
+  border: 1px solid rgba(230, 195, 135, 0.35);
+  border-radius: 9px;
+  background: rgba(12, 24, 34, 0.55);
+}
+
+.brand small {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.site-header nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.sound-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(208, 224, 220, 0.25);
+  background: rgba(11, 24, 35, 0.56);
+  backdrop-filter: blur(14px);
+  border-radius: 999px;
+  padding: 0 16px;
+  min-height: 40px;
+  font-size: 12px;
+  color: #d6e0dd;
+}
+
+.sound-button:hover {
+  border-color: rgba(230, 195, 135, 0.55);
+  color: #fff6e6;
+}
+
+/* Row 2: Stage */
+.stage {
+  position: relative;
+  z-index: 3;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: clamp(18px, 3vh, 34px) 0 18px;
+  gap: 22px;
+  pointer-events: none;
+}
+
+.stage-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.intro {
+  max-width: 520px;
+  pointer-events: auto;
+}
+
+.journey-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #e2caa2;
+  letter-spacing: 0.03em;
+}
+
+.journey-eyebrow span {
+  width: 24px;
+  height: 1px;
+  background: var(--gold);
+}
+
+.intro h1 {
+  font-size: clamp(48px, 5.5vw, 88px);
+  line-height: 0.96;
+  letter-spacing: -0.035em;
+  margin: 14px 0 14px;
+  color: #f6f0e2;
+  text-shadow: 0 4px 28px rgba(4, 10, 16, 0.55);
+}
+
+.intro-copy {
+  font-size: 14px;
+  line-height: 1.65;
+  color: #ccd7da;
+  max-width: 400px;
+}
+
+.aboard .intro h1 {
+  font-size: clamp(34px, 3.6vw, 54px);
+  line-height: 1.02;
+  margin: 10px 0 8px;
+}
+
+.aboard .intro-copy {
+  font-size: 13px;
+  max-width: 340px;
+  color: #c2cfd3;
+}
+
+.stage-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.camera-switcher {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(206, 224, 220, 0.22);
+  background: rgba(9, 20, 30, 0.62);
+  backdrop-filter: blur(16px);
+}
+
+.cam-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #bed0d4;
+  white-space: nowrap;
+}
+
+.cam-pill:hover {
+  color: #f6eedc;
+}
+
+.cam-pill.active {
+  background: rgba(230, 195, 135, 0.22);
+  color: #fae9c9;
+  border: 1px solid rgba(230, 195, 135, 0.55);
+}
+
+.motion-button {
+  width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(206, 224, 220, 0.25);
+  background: rgba(9, 20, 30, 0.62);
+  backdrop-filter: blur(16px);
+  color: #dbe4e0;
+}
+
+.motion-button:hover {
+  border-color: rgba(230, 195, 135, 0.58);
+  color: #fff5e1;
+}
+
+/* Desktop keeps CTA tightly below intro; Mobile uses stage-middle spacer to expose the 3D train */
+.stage-middle {
+  display: none;
+}
+
+.stage-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  pointer-events: auto;
+}
+
+.hero-boarding {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.board-button {
+  min-height: 50px;
+  padding: 0 16px 0 22px;
+  border-radius: 6px;
+}
+
+.button-orbit {
+  display: grid;
+  place-items: center;
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(24, 35, 37, 0.25);
+  font-size: 16px;
+}
+
+.hero-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 2px 4px;
+  font-size: 13px;
+  color: #eef3f0;
+  text-shadow: 0 2px 12px rgba(4, 10, 16, 0.92);
+}
+
+.hero-preview svg {
+  border: 1px solid rgba(230, 195, 135, 0.58);
+  background: rgba(8, 18, 28, 0.55);
+  border-radius: 50%;
+  box-sizing: content-box;
+  padding: 6px;
+}
+
+.hero-preview:hover {
+  color: var(--gold);
+}
+
+.hero-assurance {
+  font-size: 11px;
+  color: #d6e2e6;
+  text-shadow: 0 2px 12px rgba(4, 10, 16, 0.96), 0 0 24px rgba(4, 10, 16, 0.85);
+}
+
+.ride-status-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(206, 224, 220, 0.22);
+  background: rgba(9, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  font-size: 12px;
+  color: #dce5e3;
+}
+
+.ride-status-banner.is-arrived {
+  border-color: rgba(230, 195, 135, 0.58);
+  background: rgba(25, 42, 46, 0.78);
+  color: #fae8c3;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(230, 195, 135, 0.7);
+}
+
+.arrival-spark {
+  color: #ffdd96;
+}
+
+/* Row 3: Unified Bottom Command Dock */
+.command-dock {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 0 12px;
+  border-top: 1px solid rgba(206, 224, 220, 0.16);
+}
+
+.journey-dashboard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.scenery-control {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.control-label {
+  font-size: 12px;
+  color: #b4c2c6;
+  white-space: nowrap;
+}
+
+.route-options.compact {
+  display: flex;
+  gap: 7px;
+}
+
+.compact .route-option {
+  min-height: 44px;
+  padding: 6px 14px 6px 8px;
+  gap: 8px;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(196, 214, 212, 0.2);
+  background: rgba(11, 24, 35, 0.56);
+  backdrop-filter: blur(14px);
+  color: #cbd6d7;
+}
+
+.compact .route-option.selected {
+  background: rgba(230, 195, 135, 0.16);
+  border-color: rgba(230, 195, 135, 0.65);
+  color: #f9ebd0;
+}
+
+.compact .route-thumbnail {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+}
+
+.countdown-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-left: 28px;
+  border-left: 1px solid rgba(206, 224, 220, 0.16);
+  min-width: 290px;
+}
+
+.countdown-heading {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 11px;
+  color: #b4c3c7;
+}
+
+.timezone-button {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #d6dfd9;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.timezone-button:hover {
+  color: var(--gold);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.countdown {
+  display: flex;
+  gap: 24px;
+  margin-top: 6px;
+}
+
+.countdown > div {
+  position: relative;
+  min-width: 42px;
+  text-align: center;
+}
+
+.countdown strong {
+  display: block;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 400;
+  font-size: 36px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #f2e5cb;
+}
+
+.countdown span {
+  display: block;
+  font-size: 10px;
+  color: #a4b5b8;
+  margin-top: 3px;
+}
+
+.countdown b {
+  position: absolute;
+  top: 6px;
+  right: -14px;
+  font-size: 16px;
+  font-weight: 400;
+  color: #6b7d82;
+}
+
+.ride-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.compact-primary {
+  min-height: 44px;
+  padding: 10px 18px;
+}
+
+.ride-actions .leave-button {
+  margin-left: auto;
+  color: #a4b4b7;
+}
+
+.dock-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(206, 224, 220, 0.1);
+  font-size: 11px;
+  color: #9bb0b6;
+}
+
+.dock-privacy,
+.dock-years {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dock-privacy svg,
+.dock-years svg {
+  color: var(--gold);
+}
+
+.device-note {
+  text-align: right;
+}
+
+.inline-about {
+  font-size: 11px;
+  min-height: 28px;
+  padding: 2px 6px;
+  color: #c9d6d5;
+  text-decoration: underline;
+  text-decoration-color: rgba(230, 195, 135, 0.45);
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 1024px) {
+  .intro h1 {
+    font-size: clamp(42px, 6.2vw, 66px);
+  }
+  .journey-dashboard {
+    gap: 16px;
+  }
+  .scenery-control {
+    gap: 10px;
+  }
+  .compact .route-option {
+    padding: 6px 10px 6px 6px;
+    font-size: 12px;
+  }
+  .countdown-panel {
+    padding-left: 18px;
+    min-width: 245px;
+  }
+  .countdown {
+    gap: 16px;
+  }
+  .countdown b {
+    right: -10px;
+  }
+  .dock-years {
+    display: none;
+  }
+}
+
+@media (max-width: 740px) {
+  .app {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .site-header {
+    height: 54px;
+  }
+  .about-button {
+    display: none;
+  }
+  .brand {
+    font-size: 14px;
+    gap: 9px;
+  }
+  .brand-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .sound-button {
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 11px;
+  }
+
+  .app::after {
+    background:
+      linear-gradient(180deg, rgba(6, 14, 23, 0.74) 0%, rgba(6, 14, 23, 0.25) 26%, transparent 44%, transparent 54%, rgba(6, 14, 23, 0.92) 74%, rgba(6, 14, 23, 0.95) 100%);
+  }
+
+  .stage {
+    padding: 8px 0 8px;
+    gap: 8px;
+  }
+  .stage-top {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .intro h1 {
+    font-size: clamp(32px, 8.8vw, 44px);
+    margin: 6px 0 5px;
+  }
+  .aboard .intro h1 {
+    font-size: clamp(28px, 7.8vw, 36px);
+    margin: 5px 0 4px;
+  }
+  .intro-copy {
+    font-size: 12px;
+    line-height: 1.45;
+    max-width: 340px;
+  }
+  .stage-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .cam-pill {
+    padding: 0 9px;
+    font-size: 11px;
+    min-height: 36px;
+  }
+  .motion-button {
+    width: 40px;
+    min-height: 40px;
+  }
+
+  /* Open center canvas band on mobile so the moving 3D train shines between headline and CTA */
+  .stage-middle {
+    display: block;
+    flex: 1;
+    min-height: 145px;
+  }
+  .aboard .stage-middle {
+    min-height: 155px;
+  }
+
+  .stage-bottom {
+    width: 100%;
+  }
+  .hero-boarding {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .board-button {
+    min-height: 44px;
+    padding: 0 14px 0 16px;
+    font-size: 13px;
+  }
+  .hero-preview {
+    font-size: 12px;
+    min-height: 36px;
+  }
+  .hero-assurance {
+    width: 100%;
+    font-size: 10px;
+  }
+
+  .command-dock {
+    padding: 8px 0 8px;
+    gap: 8px;
+  }
+  .journey-dashboard {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .scenery-control {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+  .control-label {
+    font-size: 11px;
+  }
+  .route-options.compact {
+    gap: 5px;
+  }
+  .compact .route-option {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    padding: 5px 4px;
+    gap: 5px;
+    font-size: 11px;
+    min-height: 38px;
+  }
+  .compact .route-thumbnail {
+    width: 18px;
+    height: 18px;
+  }
+  .countdown-panel {
+    border-left: 0;
+    border-top: 1px solid rgba(206, 224, 220, 0.14);
+    padding: 6px 0 0;
+    min-width: 0;
+    align-items: stretch;
+  }
+  .countdown {
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 2px;
+  }
+  .countdown strong {
+    font-size: 26px;
+  }
+  .countdown b {
+    right: -12px;
+  }
+  .ride-actions {
+    gap: 6px;
+  }
+  .ride-actions .secondary {
+    flex: 1 1 auto;
+    font-size: 12px;
+    padding: 8px 10px;
+    min-height: 40px;
+  }
+  .ride-actions .text-button {
+    font-size: 11px;
+    padding: 6px 8px;
+    min-height: 38px;
+  }
+  .dock-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding-top: 6px;
+    font-size: 10px;
+  }
+  .device-note {
+    text-align: left;
+  }
+}
+
+@media (max-width: 370px) {
+  .app {
+    padding: 0 12px;
+  }
+  .cam-pill {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .cam-pill span {
+    font-size: 10px;
+  }
+  .compact .route-option {
+    font-size: 10px;
+    gap: 3px;
+  }
+  .compact .route-thumbnail {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro h1,
+  .intro-copy,
+  .hero-boarding {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
