@@ -6,7 +6,6 @@ type Palette = { top: string; sky: string; far: string; hill: string; tree: stri
 const palettes: Record<Route, Palette> = {
   snow: { top: '#111f35', sky: '#57778c', far: '#8194a5', hill: '#536d80', tree: '#263f50', ground: '#b4c6cc' },
   rain: { top: '#111b30', sky: '#4c6575', far: '#5b7181', hill: '#374e5f', tree: '#1b3542', ground: '#485c67' },
-  coast: { top: '#122d42', sky: '#618997', far: '#6f8e98', hill: '#395e6b', tree: '#254551', ground: '#467983' },
   country: { top: '#1d2e40', sky: '#7c8b91', far: '#788a87', hill: '#536d65', tree: '#2d4f46', ground: '#748776' },
 };
 const mix = (a: string, b: string, t: number) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
@@ -20,7 +19,7 @@ export default memo(function Scene({ route, paused, arrived, seatTheme, seed }: 
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
-    let raf = 0, softTimer: ReturnType<typeof setTimeout> | null = null, last = 0, time = 0, transition = 1, previous = route, current = route, lastSignature = '';
+    let raf = 0, softTimer: ReturnType<typeof setTimeout> | null = null, last = 0, time = 0, transition = 1, current = route, lastSignature = '';
     let palette = { ...palettes[route] }, previousPalette = palette;
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -49,7 +48,7 @@ export default memo(function Scene({ route, paused, arrived, seatTheme, seed }: 
       lastSignature = s.paused ? signature : '';
       const dt = last ? Math.max(0, Math.min((stamp - last) / 1000, .05)) : 0; last = stamp;
       if (!s.paused) time += dt;
-      if (s.route !== current) { previous = current; current = s.route; previousPalette = { ...palette }; transition = 0; }
+      if (s.route !== current) { current = s.route; previousPalette = { ...palette }; transition = 0; }
       transition = Math.min(1, transition + (s.paused ? 1 : dt / .8));
       palette = Object.fromEntries(Object.keys(palettes[current]).map(k => [k, mix(previousPalette[k as keyof Palette], palettes[current][k as keyof Palette], transition)])) as Palette;
       const scale = Math.max(canvas.width / 1200, canvas.height / 540);
@@ -82,16 +81,10 @@ export default memo(function Scene({ route, paused, arrived, seatTheme, seed }: 
           }
         }
       }
-      if (current === 'coast' || (previous === 'coast' && transition < .5)) {
-        rect(0, 330, 1200, 170, palette.ground);
-        for (let i = 0; i < 30; i++) { const y = 335 + i * 5; rect((random(i) * 1400 - time * (5 + i) % 1400), y, 30 + random(i + 34) * 180, 1, '#c0d6d32e'); }
-        for (let i = 0; i < 16; i++) rect(860 + Math.sin(i) * i * 3, 333 + i * 6, 35 + i * 4, 1.5, '#e3e5ca36');
-      } else {
-        polygon([[0, 403], [200, 389], [440, 412], [700, 393], [960, 410], [1200, 391], [1200, 540], [0, 540]], palette.ground);
-        for (let i = -2; i < 20; i++) {
-          const x = i * 87 - (time * 31) % 87;
-          pine(x, 425 + random(i + 17) * 24, 70 + random(i + 48) * 78, current === 'snow');
-        }
+      polygon([[0, 403], [200, 389], [440, 412], [700, 393], [960, 410], [1200, 391], [1200, 540], [0, 540]], palette.ground);
+      for (let i = -2; i < 20; i++) {
+        const x = i * 87 - (time * 31) % 87;
+        pine(x, 425 + random(i + 17) * 24, 70 + random(i + 48) * 78, current === 'snow');
       }
       // A tiny village with warm windows slips past in the middle distance.
       for (let i = 0; i < 5; i++) {
@@ -108,6 +101,31 @@ export default memo(function Scene({ route, paused, arrived, seatTheme, seed }: 
         }
       }
       if (s.arrived) {
+        // Colorful sky fireworks behind the sanctuary
+        const fwColors = ['#ffd966', '#ff5268', '#42e89d', '#62b8ff', '#ff6ec4'];
+        for (let f = 0; f < 5; f++) {
+          const cycle = (time * 0.55 + f * 0.21) % 1;
+          const fx = 220 + f * 185;
+          const fy = 105 + (f % 2) * 42;
+          const col = fwColors[f];
+          ctx.globalAlpha = Math.max(0, 1 - cycle * 1.15);
+          ctx.fillStyle = col;
+          for (let sp = 0; sp < 18; sp++) {
+            const a = (sp / 18) * Math.PI * 2;
+            const r = cycle * 72;
+            ctx.beginPath();
+            ctx.arc(fx + Math.cos(a) * r, fy + Math.sin(a) * r + cycle * cycle * 22, 2.4 - cycle * 1.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.globalAlpha = 1;
+        // Grand temple sanctuary & golden spire
+        rect(290, 260, 280, 140, '#6a635a');
+        rect(340, 200, 180, 60, '#81786d');
+        rect(380, 160, 100, 40, '#968b7d');
+        polygon([[395, 160], [430, 62], [465, 160]], '#f2c762');
+        rect(427, 46, 6, 42, '#ffe18b');
+        for (let w = 0; w < 5; w++) rect(320 + w * 48, 295, 22, 52, '#ffd680');
         rect(0, 398, 1200, 90, '#87908b'); rect(0, 398, 1200, 5, '#d1c29d');
         rect(720, 270, 7, 135, '#293d40'); rect(996, 270, 7, 135, '#293d40');
         roundRect(679, 252, 366, 74, 5, '#223d38'); ctx.strokeStyle = '#d1c49b'; ctx.lineWidth = 2; ctx.strokeRect(688, 260, 348, 58);
@@ -156,4 +174,4 @@ export default memo(function Scene({ route, paused, arrived, seatTheme, seed }: 
   }, []); // The animation reads current props from state; it never updates React per frame.
   return <canvas ref={canvasRef} className="landscape" role="img" aria-label={`${routesDescription[route]} through a warmly lit train window${arrived ? ', now at Station 2027' : ''}.`} />;
 });
-const routesDescription: Record<Route, string> = { snow: 'Snow-covered mountains and pine forests', rain: 'Rain falling over a quiet mountain village', coast: 'Moonlight reflected on a peaceful sea', country: 'Rolling green hills and little village houses' };
+const routesDescription: Record<Route, string> = { snow: 'Snow-covered mountains and pine forests', rain: 'Rain falling over a quiet mountain village', country: 'Rolling green hills and little village houses' };

@@ -500,17 +500,17 @@ export function buildExpressTrain(initialTheme: Theme): TrainRig {
 
   // Panoramic mahogany window wall (-X) framed cleanly clear of top & bottom HUD rows
   addBox(interiorGroup, [0.16, 0.76, 4.8], [-1.2, 1.74, 0], interiorWoodMat); // lower wainscot
-  addBox(interiorGroup, [0.16, 0.34, 4.8], [-1.2, 3.34, 0], interiorWoodMat); // slim high header
-  addBox(interiorGroup, [0.18, 1.4, 0.65], [-1.2, 2.55, -2.06], interiorWoodMat); // rear pillar
-  addBox(interiorGroup, [0.18, 1.4, 0.65], [-1.2, 2.55, 2.06], interiorWoodMat); // front pillar
+  addBox(interiorGroup, [0.16, 0.14, 4.8], [-1.2, 3.43, 0], interiorWoodMat); // slim high header
+  addBox(interiorGroup, [0.18, 1.56, 0.65], [-1.2, 2.62, -2.06], interiorWoodMat); // rear pillar
+  addBox(interiorGroup, [0.18, 1.56, 0.65], [-1.2, 2.62, 2.06], interiorWoodMat); // front pillar
   // Brass window frame trim + polished walnut sill ledge
   addBox(interiorGroup, [0.38, 0.07, 3.6], [-1.08, 2.12, 0], woodMat);
   addBox(interiorGroup, [0.39, 0.03, 3.62], [-1.07, 2.155, 0], brassMat);
-  addBox(interiorGroup, [0.19, 0.035, 3.6], [-1.2, 3.16, 0], brassMat);
+  addBox(interiorGroup, [0.19, 0.035, 3.6], [-1.2, 3.35, 0], brassMat);
 
   // Subtle slender mullion accent & draped velvet curtain wings at left/right edges
-  addBox(interiorGroup, [0.06, 1.02, 0.24], [-1.14, 2.64, 1.62], seatMat);
-  addBox(interiorGroup, [0.06, 1.02, 0.24], [-1.14, 2.64, -1.62], seatMat);
+  addBox(interiorGroup, [0.06, 1.2, 0.24], [-1.14, 2.74, 1.62], seatMat);
+  addBox(interiorGroup, [0.06, 1.2, 0.24], [-1.14, 2.74, -1.62], seatMat);
 
   // Velvet upholstered window seats flanking the booth
   const seatBackL = addBox(interiorGroup, [0.92, 1.12, 0.46], [-0.72, 2.08, -1.55], seatMat);
@@ -590,9 +590,9 @@ export function buildExpressTrain(initialTheme: Theme): TrainRig {
     opacity: 0,
     depthWrite: false,
   });
-  const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 1.02), rainGlassMat);
+  const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 1.22), rainGlassMat);
   glassPane.rotation.y = Math.PI / 2;
-  glassPane.position.set(-1.24, 2.65, 0);
+  glassPane.position.set(-1.24, 2.74, 0);
   interiorGroup.add(glassPane);
 
   const cars = [
@@ -603,6 +603,9 @@ export function buildExpressTrain(initialTheme: Theme): TrainRig {
     { group: c3.coach, zOffset: -22.8, halfBase: 2.5 },
   ];
 
+  let lastTheme: Theme = initialTheme;
+  let lastWheelAngle = Number.NaN;
+
   const updateAnimation = (
     wheelAngle: number,
     time: number,
@@ -612,35 +615,41 @@ export function buildExpressTrain(initialTheme: Theme): TrainRig {
     theme: Theme,
     windowMode: boolean,
   ) => {
-    coachBodyMat.color.set(themeCoachColors[theme]);
-    seatMat.color.set(themeSeatColors[theme]);
+    if (theme !== lastTheme) {
+      lastTheme = theme;
+      coachBodyMat.color.set(themeCoachColors[theme]);
+      seatMat.color.set(themeSeatColors[theme]);
+    }
     c1.shell.visible = !windowMode;
     interiorGroup.visible = windowMode;
 
-    for (const w of drivingWheels) w.rotation.x = wheelAngle;
-    for (const w of pilotWheels) w.rotation.x = wheelAngle * 2.0;
-    for (const w of bogieWheels) w.rotation.x = wheelAngle * 1.7;
+    if (wheelAngle !== lastWheelAngle) {
+      lastWheelAngle = wheelAngle;
+      for (const w of drivingWheels) w.rotation.x = wheelAngle;
+      for (const w of pilotWheels) w.rotation.x = wheelAngle * 2.0;
+      for (const w of bogieWheels) w.rotation.x = wheelAngle * 1.7;
 
-    const crankR = 0.34;
-    const rodDy = Math.sin(-wheelAngle) * crankR;
-    const rodDz = Math.cos(-wheelAngle) * crankR;
-    for (const r of sideRods) {
-      r.left.position.y = r.baseY + rodDy;
-      r.left.position.z = r.baseZ + rodDz;
-      r.right.position.y = r.baseY - rodDy;
-      r.right.position.z = r.baseZ - rodDz;
-    }
+      const crankR = 0.34;
+      const rodDy = Math.sin(-wheelAngle) * crankR;
+      const rodDz = Math.cos(-wheelAngle) * crankR;
+      for (const r of sideRods) {
+        r.left.position.y = r.baseY + rodDy;
+        r.left.position.z = r.baseZ + rodDz;
+        r.right.position.y = r.baseY - rodDy;
+        r.right.position.z = r.baseZ - rodDz;
+      }
 
-    for (const m of mainRods) {
-      const cyL = m.baseY + rodDy;
-      const czL = m.crankZ + rodDz;
-      m.left.position.set(-1.14, (m.baseY + cyL) * 0.5, (m.cylZ + czL) * 0.5);
-      m.left.rotation.x = Math.atan2(cyL - m.baseY, m.cylZ - czL);
+      for (const m of mainRods) {
+        const cyL = m.baseY + rodDy;
+        const czL = m.crankZ + rodDz;
+        m.left.position.set(-1.14, (m.baseY + cyL) * 0.5, (m.cylZ + czL) * 0.5);
+        m.left.rotation.x = Math.atan2(cyL - m.baseY, m.cylZ - czL);
 
-      const cyR = m.baseY - rodDy;
-      const czR = m.crankZ - rodDz;
-      m.right.position.set(1.14, (m.baseY + cyR) * 0.5, (m.cylZ + czR) * 0.5);
-      m.right.rotation.x = Math.atan2(cyR - m.baseY, m.cylZ - czR);
+        const cyR = m.baseY - rodDy;
+        const czR = m.crankZ - rodDz;
+        m.right.position.set(1.14, (m.baseY + cyR) * 0.5, (m.cylZ + czR) * 0.5);
+        m.right.rotation.x = Math.atan2(cyR - m.baseY, m.cylZ - czR);
+      }
     }
 
     if (windowMode) {

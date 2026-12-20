@@ -140,8 +140,8 @@ export class TrainAudio {
   setRoute(route: Route) {
     if (!this.context || !this.rainGain || !this.windGain) return;
     const now = this.context.currentTime;
-    const rainTarget = route === 'rain' ? 0.34 : route === 'coast' ? 0.14 : 0.05;
-    const windTarget = route === 'snow' ? 0.24 : route === 'coast' ? 0.26 : 0.12;
+    const rainTarget = route === 'rain' ? 0.34 : 0.05;
+    const windTarget = route === 'snow' ? 0.24 : 0.12;
     this.rainGain.gain.setTargetAtTime(rainTarget, now, 0.35);
     this.windGain.gain.setTargetAtTime(windTarget, now, 0.35);
   }
@@ -203,6 +203,51 @@ export class TrainAudio {
       osc.start(t);
       osc.stop(t + 1.95);
     });
+  }
+
+  private lastBurstAt = 0;
+
+  playFireworkBurst() {
+    if (!this.context || !this.sfxGain || !this.enabled || this.context.state !== 'running') return;
+    const ctx = this.context;
+    const now = ctx.currentTime;
+    if (now - this.lastBurstAt < 0.32) return;
+    this.lastBurstAt = now;
+
+    // Warm distant low boom
+    const boomGain = ctx.createGain();
+    boomGain.gain.setValueAtTime(0.0001, now);
+    boomGain.gain.exponentialRampToValueAtTime(0.055, now + 0.025);
+    boomGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    const boomOsc = ctx.createOscillator();
+    boomOsc.type = 'sine';
+    boomOsc.frequency.setValueAtTime(92 + Math.random() * 26, now);
+    boomOsc.frequency.exponentialRampToValueAtTime(34, now + 0.35);
+    boomOsc.connect(boomGain);
+    boomGain.connect(this.sfxGain);
+    boomOsc.start(now);
+    boomOsc.stop(now + 0.44);
+
+    // Gentle high-altitude sparkle crackle
+    const len = Math.floor(ctx.sampleRate * 0.28);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 1.8);
+      ch[i] = (Math.random() * 2 - 1) * env * (Math.random() > 0.72 ? 1.0 : 0.35);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2400 + Math.random() * 1400;
+    bp.Q.value = 0.9;
+    const crackleGain = ctx.createGain();
+    crackleGain.gain.value = 0.04;
+    src.connect(bp);
+    bp.connect(crackleGain);
+    crackleGain.connect(this.sfxGain);
+    src.start(now + 0.02);
   }
 
   async suspend() {

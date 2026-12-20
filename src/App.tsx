@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   TrainFront,
@@ -10,22 +10,21 @@ import {
   Feather,
   X,
   Globe2,
-  ChevronDown,
-  Heart,
   Check,
   Download,
   Link,
   Moon,
   Snowflake,
   CloudRain,
-  Waves,
   Trees,
-  RotateCcw,
   LogOut,
   ShieldCheck,
   Eye,
+  EyeOff,
   Compass,
-  Sparkles,
+  Move3d,
+  SlidersHorizontal,
+  Info,
 } from 'lucide-react';
 import Scene from './Scene';
 import type { CameraMode } from './Scene3D';
@@ -48,7 +47,7 @@ import { TrainAudio } from './audio';
 import type { TicketFormat } from './ticket';
 import gsap from 'gsap';
 
-const routeIcons = { snow: Snowflake, rain: CloudRain, coast: Waves, country: Trees };
+const routeIcons = { snow: Snowflake, rain: CloudRain, country: Trees };
 type ModalName = 'setup' | 'wish' | 'share' | 'about' | 'leave' | 'begin' | null;
 const initialConfig = () => decodeConfig(location.hash) ?? defaultConfig();
 
@@ -104,7 +103,7 @@ function RouteChooser({
             onClick={() => onChange(key)}
           >
             <span className={`route-thumbnail ${key}`}>
-              <Icon size={compact ? 17 : 22} aria-hidden="true" />
+              <Icon size={compact ? 16 : 22} aria-hidden="true" />
             </span>
             <span>{compact ? routes[key].short : routes[key].name}</span>
             {!compact && route === key && <Check size={15} className="route-check" aria-hidden="true" />}
@@ -189,6 +188,8 @@ export default function App() {
   const [alias, setAlias] = useState('');
   const [draftAlias, setDraftAlias] = useState('');
   const [phase, setPhase] = useState<'landing' | 'riding'>('landing');
+  const [minimalMode, setMinimalMode] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [cameraMode, setCameraMode] = useState<CameraMode>('exterior');
   const [modal, setModal] = useState<ModalName>(null);
   const [now, setNow] = useState(Date.now);
@@ -204,10 +205,11 @@ export default function App() {
     if (!location.hash.startsWith('#ride=')) return { text: '', scope: null };
     const decoded = decodeConfig(location.hash);
     if (!decoded) return { text: 'That ticket link could not be read. A fresh journey is ready for you.', scope: null };
-    return { text: `A window seat was shared with you on the ${routes[decoded.route].name}.`, scope: null };
+    return { text: `Window seat loaded · ${routes[decoded.route].name}`, scope: null };
   });
   const [preview, setPreview] = useState<number | null>(null);
   const [previewArrived, setPreviewArrived] = useState(false);
+  const [orbitHintDismissed, setOrbitHintDismissed] = useState(false);
   const [linkFallback, setLinkFallback] = useState('');
   const [exporting, setExporting] = useState(false);
 
@@ -218,20 +220,22 @@ export default function App() {
   const arrived = preview !== null ? previewArrived : actualArrived;
   const parts = preview !== null ? countdown(45000, preview * 1000) : countdown(target, now);
   const wasArrivedRef = useRef(arrived);
+  const soundRef = useRef(sound);
+  soundRef.current = sound;
+
+  const handleFireworkBurst = useCallback(() => {
+    if (soundRef.current) audio.current?.playFireworkBurst();
+  }, []);
 
   useEffect(() => {
-    if (phase !== 'landing' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (phase !== 'landing' || minimalMode || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (!document.querySelector('.hero-boarding')) return;
     const animation = gsap.context(() => {
-      gsap.fromTo('.intro h1', { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: 'power3.out' });
-      gsap.fromTo(
-        '.intro-copy, .hero-boarding',
-        { y: 10, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.6, delay: 0.1, stagger: 0.06, ease: 'power2.out' },
-      );
+      gsap.fromTo('.intro h1', { y: 14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.65, ease: 'power3.out' });
+      gsap.fromTo('.hero-boarding', { y: 10, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, delay: 0.08, ease: 'power2.out' });
     });
     return () => animation.revert();
-  }, [phase]);
+  }, [phase, minimalMode]);
 
   useEffect(() => {
     const onHash = () => {
@@ -240,7 +244,7 @@ export default function App() {
       if (decoded) {
         setConfig(decoded);
         setDraft(decoded);
-        setNotice({ text: `A window seat was shared with you on the ${routes[decoded.route].name}.`, scope: null });
+        setNotice({ text: `Window seat loaded · ${routes[decoded.route].name}`, scope: null });
       } else {
         setNotice({ text: 'That ticket link could not be read. A fresh journey is ready for you.', scope: null });
       }
@@ -326,12 +330,25 @@ export default function App() {
   }, [arrived, phase, sound]);
 
   useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  useEffect(() => {
     if (!notice.text) return;
-    const id = setTimeout(() => setNotice({ text: '', scope: null }), 6000);
+    const id = setTimeout(() => setNotice({ text: '', scope: null }), 4000);
     return () => clearTimeout(id);
   }, [notice]);
 
-  const changeRoute = (route: Route) => setConfig(c => ({ ...c, route }));
+  const changeRoute = (route: Route) => {
+    setConfig(c => ({ ...c, route }));
+    setMenuOpen(false);
+    setMinimalMode(true);
+  };
 
   const toggleSound = async () => {
     if (sound) {
@@ -343,7 +360,7 @@ export default function App() {
         audio.current?.setMotion(!paused && !arrived);
         setSound(true);
       } catch {
-        setNotice({ text: 'Sound is unavailable in this browser. Your quiet journey is ready.', scope: null });
+        setNotice({ text: 'Sound is unavailable in this browser.', scope: null });
       }
     }
   };
@@ -351,7 +368,22 @@ export default function App() {
   const openSetup = () => {
     setDraft(config);
     setDraftAlias(alias);
+    setMenuOpen(false);
     setModal('setup');
+  };
+
+  const startPreview = () => {
+    setPreviewArrived(false);
+    setOrbitHintDismissed(false);
+    setPreview(0);
+    previewRef.current = { elapsed: 0, last: performance.now() };
+    if (sound) audio.current?.playWhistle();
+  };
+
+  const realRide = () => {
+    previewRef.current = null;
+    setPreview(null);
+    setPreviewArrived(false);
   };
 
   const board = (skip = false) => {
@@ -363,37 +395,23 @@ export default function App() {
     const wasLanding = phase === 'landing';
     const zoneAlreadyArrived = Date.now() >= targetEpoch(nextConfig.zone);
     setPhase('riding');
+    setMinimalMode(true);
+    setMenuOpen(false);
     if (wasLanding) setCameraMode('window');
     setModal(null);
     if (wasLanding && zoneAlreadyArrived) {
       startPreview();
-      setNotice({ text: 'Welcome aboard. Enjoy a 45-second replay from Seat 08A.', scope: null });
-    } else {
-      if (sound) audio.current?.playWhistle();
-      setNotice({
-        text: wasLanding ? 'Welcome aboard. Seat 08A is yours — switch camera views anytime.' : 'Journey settings updated.',
-        scope: null,
-      });
+    } else if (sound) {
+      audio.current?.playWhistle();
     }
   };
 
   const returnHome = () => {
     setPhase('landing');
+    setMinimalMode(false);
+    setMenuOpen(false);
     setCameraMode('exterior');
     realRide();
-  };
-
-  const startPreview = () => {
-    setPreviewArrived(false);
-    setPreview(0);
-    previewRef.current = { elapsed: 0, last: performance.now() };
-    if (sound) audio.current?.playWhistle();
-  };
-
-  const realRide = () => {
-    previewRef.current = null;
-    setPreview(null);
-    setPreviewArrived(false);
   };
 
   const updateReflection = (key: keyof Reflection, value: string) => {
@@ -409,7 +427,7 @@ export default function App() {
     setModal(null);
     if (reflection.leave.trim() || reflection.carry.trim()) {
       setLanternTrigger(n => n + 1);
-      setNotice({ text: 'Your words are kept safely with you. A sky lantern rises into the night.', scope: null });
+      setNotice({ text: 'A sky lantern rises into the night.', scope: null });
     }
   };
 
@@ -417,7 +435,7 @@ export default function App() {
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(shareLink);
-      setNotice({ text: 'Journey link copied. Your private words are not included.', scope: 'share' });
+      setNotice({ text: 'Journey link copied.', scope: 'share' });
     } catch {
       setLinkFallback(shareLink);
     }
@@ -427,13 +445,15 @@ export default function App() {
     setExporting(true);
     try {
       const { saveTicket } = await import('./ticket');
-      await saveTicket(config, includeAlias ? alias || 'Passenger' : '', includeWish ? reflection.carry : '', {
+      const chosenAlias = includeAlias ? alias.trim() || 'Passenger' : '';
+      const chosenWish = includeWish ? reflection.carry.trim() : '';
+      await saveTicket(config, chosenAlias, chosenWish, {
         arrived,
         format: ticketFormat,
       });
-      setNotice({ text: 'Your ticket is saved. Here’s to new beginnings.', scope: 'share' });
+      setNotice({ text: 'Your ticket is saved.', scope: 'share' });
     } catch {
-      setNotice({ text: 'The ticket could not be saved. Try again or copy your journey link.', scope: 'share' });
+      setNotice({ text: 'The ticket could not be saved. Try again or copy your link.', scope: 'share' });
     } finally {
       setExporting(false);
     }
@@ -455,13 +475,23 @@ export default function App() {
     }
   };
 
+  const showIntro = phase === 'landing' && !minimalMode;
+
   return (
-    <div className={`app ${phase === 'riding' ? 'aboard' : 'landing-mode'}`}>
+    <div
+      className={`app ${phase === 'riding' ? 'aboard' : 'landing-mode'} ${minimalMode ? 'clean-view' : ''} ${arrived ? 'has-arrived' : ''}`}
+    >
       <a className="skip-link" href="#journey">
         Skip to journey
       </a>
 
-      <section className="experience" aria-label="Your moving night train">
+      <section
+        className="experience"
+        aria-label={arrived ? 'Station 2027 — drag to look around 360 degrees' : 'Your moving night train'}
+        onPointerDown={() => {
+          if (arrived) setOrbitHintDismissed(true);
+        }}
+      >
         <div className="scene-wrap">
           <Scene
             route={config.route}
@@ -473,6 +503,7 @@ export default function App() {
             cameraMode={cameraMode}
             previewProgress={preview}
             lanternTrigger={lanternTrigger}
+            onFireworkBurst={handleFireworkBurst}
           />
         </div>
       </section>
@@ -480,263 +511,265 @@ export default function App() {
       <header className="site-header">
         <button type="button" className="brand" aria-label="The Last Train of 2026 home" onClick={returnHome}>
           <span className="brand-icon">
-            <TrainFront size={22} strokeWidth={1.6} aria-hidden="true" />
+            <TrainFront size={20} strokeWidth={1.6} aria-hidden="true" />
           </span>
           <span>
             The last train<small>of 2026</small>
           </span>
         </button>
 
-        <nav aria-label="Main">
-          <button type="button" className="text-button about-button" onClick={() => setModal('about')}>
-            About this journey
+        <nav aria-label="Controls">
+          {showIntro && (
+            <button
+              type="button"
+              className="icon-pill"
+              aria-label="Hide intro text"
+              title="Hide intro text"
+              onClick={() => setMinimalMode(true)}
+            >
+              <EyeOff size={17} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`icon-pill ${arrived ? 'is-gold' : ''}`}
+            aria-label="Open ticket & share"
+            title="Open ticket"
+            onClick={() => {
+              setMenuOpen(false);
+              setMinimalMode(true);
+              setIncludeAlias(Boolean(alias.trim()));
+              setIncludeWish(false);
+              setModal('share');
+            }}
+          >
+            <Ticket size={17} aria-hidden="true" />
           </button>
-          <button type="button" className="sound-button" onClick={() => void toggleSound()} aria-pressed={sound}>
-            {sound ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
-            <span>Sound {sound ? 'on' : 'off'}</span>
+          <button
+            type="button"
+            className={`icon-pill ${sound ? 'is-active' : ''}`}
+            aria-label={sound ? 'Mute sound' : 'Turn sound on'}
+            title={sound ? 'Sound on' : 'Sound off'}
+            aria-pressed={sound}
+            onClick={() => void toggleSound()}
+          >
+            {sound ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className={`icon-pill ${menuOpen ? 'is-active' : ''}`}
+            aria-label={menuOpen ? 'Close menu' : 'Open journey menu'}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(o => !o)}
+          >
+            {menuOpen ? <X size={18} aria-hidden="true" /> : <SlidersHorizontal size={17} aria-hidden="true" />}
           </button>
         </nav>
       </header>
 
-      <main id="journey" className="stage" tabIndex={-1}>
-        <div className="stage-top">
-          <div className="intro">
-            <p className="journey-eyebrow">
-              <span aria-hidden="true" />
-              {phase === 'riding'
-                ? `${routes[config.route].name} · Carriage 06, Seat 08A`
-                : 'A midnight journey from 2026 to 2027'}
-            </p>
-            <h1>
-              {arrived ? (
-                <>
-                  Your next
-                  <br />
-                  chapter awaits.
-                </>
-              ) : phase === 'riding' ? (
-                <>
-                  The world can
-                  <br />
-                  wait a little.
-                </>
-              ) : (
-                <>
-                  One last ride.
-                  <br />
-                  A new beginning.
-                </>
-              )}
-            </h1>
-            <p className="intro-copy">
-              {arrived
-                ? 'Welcome to Station 2027. Take your time. Begin again.'
-                : phase === 'riding'
-                  ? 'Watch the landscape pass by. Leave something in 2026, or carry a quiet wish forward.'
-                  : 'Watch a peaceful night express carry you across the turn of the year. Leave what was, and carry one wish into 2027.'}
-            </p>
-          </div>
-
-          <div className="stage-controls">
-            <div className="camera-switcher" role="group" aria-label="Camera perspective">
-              <button
-                type="button"
-                className={`cam-pill ${cameraMode === 'exterior' ? 'active' : ''}`}
-                aria-pressed={cameraMode === 'exterior'}
-                onClick={() => setCameraMode('exterior')}
-              >
-                <TrainFront size={14} aria-hidden="true" />
-                <span>Outside</span>
-              </button>
-              <button
-                type="button"
-                className={`cam-pill ${cameraMode === 'window' ? 'active' : ''}`}
-                aria-pressed={cameraMode === 'window'}
-                onClick={() => setCameraMode('window')}
-              >
-                <Eye size={14} aria-hidden="true" />
-                <span>Window seat</span>
-              </button>
-              <button
-                type="button"
-                className={`cam-pill ${cameraMode === 'aerial' ? 'active' : ''}`}
-                aria-pressed={cameraMode === 'aerial'}
-                onClick={() => setCameraMode('aerial')}
-              >
-                <Compass size={14} aria-hidden="true" />
-                <span>Aerial</span>
-              </button>
+      {menuOpen && (
+        <>
+          <div className="menu-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />
+          <aside className="options-popover" aria-label="Journey options">
+            <div className="popover-section">
+              <span className="popover-label">View</span>
+              <div className="popover-pills" role="group" aria-label="Camera perspective">
+                {(
+                  [
+                    ['exterior', 'Outside', TrainFront],
+                    ['window', 'Window', Eye],
+                    ['aerial', 'Aerial', Compass],
+                  ] as const
+                ).map(([mode, label, Icon]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`cam-pill ${cameraMode === mode ? 'active' : ''}`}
+                    aria-pressed={cameraMode === mode}
+                    onClick={() => {
+                      setCameraMode(mode);
+                      setMenuOpen(false);
+                      setMinimalMode(true);
+                    }}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <button
-              type="button"
-              className="motion-button"
-              aria-label={paused ? 'Resume motion' : 'Pause motion'}
-              aria-pressed={paused}
-              onClick={() => setPaused(x => !x)}
-            >
-              {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
-            </button>
-          </div>
-        </div>
 
-        <div className="stage-middle" aria-hidden="true" />
+            <div className="popover-section">
+              <span className="popover-label">Scenery</span>
+              <RouteChooser route={config.route} onChange={changeRoute} compact />
+            </div>
 
-        <div className="stage-bottom">
-          {phase === 'landing' && (
-            <div className="hero-boarding">
-              <button type="button" className="primary board-button" onClick={openSetup}>
-                <Ticket size={18} aria-hidden="true" />
-                <span>{actualArrived ? 'Board a replay' : 'Board the train'}</span>
-                <span className="button-orbit" aria-hidden="true">
-                  ✦
-                </span>
-              </button>
+            <div className="popover-actions">
               <button
                 type="button"
-                className="hero-preview"
+                className="popover-btn"
                 onClick={() => {
-                  setPhase('riding');
-                  startPreview();
-                  setNotice({ text: '45-second simulated preview started — switch views anytime.', scope: null });
+                  setPaused(x => !x);
+                  setMenuOpen(false);
+                  setMinimalMode(true);
                 }}
               >
-                <Play size={14} aria-hidden="true" />
-                <span>Watch a 45-second preview</span>
+                {paused ? <Play size={15} aria-hidden="true" /> : <Pause size={15} aria-hidden="true" />}
+                <span>{paused ? 'Resume motion' : 'Pause motion'}</span>
               </button>
-              <span className="hero-assurance">No account. No trackers. Just a quiet seat by the window.</span>
-            </div>
-          )}
 
-          {phase === 'riding' && (
-            <div className={`ride-status-banner ${arrived ? 'is-arrived' : ''}`}>
-              {arrived ? (
-                <>
-                  <Sparkles size={15} className="arrival-spark" aria-hidden="true" />
-                  <span>{preview !== null ? 'Preview complete · Arrived at Station 2027' : 'Welcome to Station 2027'}</span>
-                </>
-              ) : (
-                <>
-                  <span className="status-dot" aria-hidden="true" />
-                  <span>
-                    {preview !== null
-                      ? `45-second preview · arriving in ${Math.max(0, Math.ceil(45 - preview))}s`
-                      : 'Cruising toward midnight · click Outside or Window seat anytime'}
-                  </span>
-                </>
+              <button
+                type="button"
+                className="popover-btn"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setMinimalMode(true);
+                  if (preview !== null) {
+                    realRide();
+                  } else {
+                    setPhase('riding');
+                    startPreview();
+                  }
+                }}
+              >
+                {preview !== null ? <Moon size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+                <span>{preview !== null ? 'Live midnight' : '45s preview'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="popover-btn"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setMinimalMode(true);
+                  setModal('wish');
+                }}
+              >
+                <Feather size={15} aria-hidden="true" />
+                <span>Write a wish</span>
+              </button>
+
+              <button
+                type="button"
+                className="popover-btn"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setMinimalMode(true);
+                  setIncludeAlias(Boolean(alias.trim()));
+                  setIncludeWish(false);
+                  setModal('share');
+                }}
+              >
+                <Ticket size={15} aria-hidden="true" />
+                <span>Share ticket</span>
+              </button>
+
+              <button type="button" className="popover-btn" onClick={openSetup}>
+                <Globe2 size={15} aria-hidden="true" />
+                <span>Seat & timezone</span>
+              </button>
+
+              <button
+                type="button"
+                className="popover-btn"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setMinimalMode(true);
+                  setModal('about');
+                }}
+              >
+                <Info size={15} aria-hidden="true" />
+                <span>About</span>
+              </button>
+
+              {phase === 'riding' && (
+                <button
+                  type="button"
+                  className="popover-btn danger"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setModal('leave');
+                  }}
+                >
+                  <LogOut size={15} aria-hidden="true" />
+                  <span>Leave train</span>
+                </button>
               )}
             </div>
-          )}
-        </div>
+          </aside>
+        </>
+      )}
+
+      <main id="journey" className="stage" tabIndex={-1}>
+        {showIntro && (
+          <>
+            <div className="stage-top">
+              <div className="intro">
+                <h1>
+                  One last ride.
+                  <br />A new beginning.
+                </h1>
+              </div>
+            </div>
+
+            <div className="stage-middle" aria-hidden="true" />
+
+            <div className="stage-bottom">
+              <div className="hero-boarding">
+                <button type="button" className="primary board-button" onClick={openSetup}>
+                  <Ticket size={17} aria-hidden="true" />
+                  <span>{actualArrived ? 'Board a replay' : 'Board the train'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="hero-preview"
+                  onClick={() => {
+                    setPhase('riding');
+                    setMinimalMode(true);
+                    startPreview();
+                  }}
+                >
+                  <Play size={14} aria-hidden="true" />
+                  <span>45s preview</span>
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </main>
 
-      <section className="command-dock" aria-label="Journey controls">
-        <div className="journey-dashboard">
-          <div className="scenery-control">
-            <span className="control-label">Scenery</span>
-            <RouteChooser route={config.route} onChange={changeRoute} compact />
-          </div>
+      {arrived && !orbitHintDismissed && modal === null && !menuOpen && (
+        <div className="orbit-hint" aria-hidden="true">
+          <Move3d size={14} />
+          <span>Drag to look 360°</span>
+        </div>
+      )}
 
-          <div className="countdown-panel">
-            <div className="countdown-heading">
-              <span>{preview !== null ? 'Preview arrival in' : actualArrived ? 'A new year is here' : 'A new year in'}</span>
-              <button type="button" className="timezone-button" onClick={openSetup}>
-                <Globe2 size={12} aria-hidden="true" />
-                <span>{config.zone.replaceAll('_', ' ')}</span>
-                <ChevronDown size={12} aria-hidden="true" />
-              </button>
-            </div>
-            <div
+      {!arrived && (
+        <section className="timing-dock" aria-label="Countdown timing">
+          <div
+            className="timing-pill"
+            role="timer"
+            aria-label={`${parts[0]} days, ${parts[1]} hours, ${parts[2]} minutes, ${parts[3]} seconds`}
+          >
+            <button
+              type="button"
               className="countdown"
-              role="timer"
-              aria-label={`${parts[0]} days, ${parts[1]} hours, ${parts[2]} minutes, ${parts[3]} seconds`}
+              onClick={openSetup}
+              title="Change timezone or seat"
+              aria-label={`New year countdown: ${parts[0]}d ${parts[1]}h ${parts[2]}m ${parts[3]}s. Click to change timezone.`}
             >
               {parts.map((part, i) => (
                 <div key={i}>
                   <strong>{String(part).padStart(2, '0')}</strong>
-                  <span>{['Days', 'Hours', 'Minutes', 'Seconds'][i]}</span>
+                  <span>{['D', 'H', 'M', 'S'][i]}</span>
                   {i < 3 && <b aria-hidden="true">:</b>}
                 </div>
               ))}
-            </div>
-          </div>
-        </div>
-
-        {phase === 'riding' && (
-          <div className="ride-actions">
-            <button type="button" className="secondary" onClick={() => setModal('wish')}>
-              <Feather size={16} aria-hidden="true" />
-              <span>Write a wish</span>
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                setIncludeAlias(false);
-                setIncludeWish(false);
-                setModal('share');
-              }}
-            >
-              <Ticket size={16} aria-hidden="true" />
-              <span>Share a ticket</span>
-            </button>
-            <button type="button" className="text-button" onClick={preview !== null ? realRide : startPreview}>
-              {preview !== null ? (
-                <>
-                  <Moon size={15} aria-hidden="true" />
-                  <span>Ride until midnight</span>
-                </>
-              ) : (
-                <>
-                  <Play size={15} aria-hidden="true" />
-                  <span>Preview a 45-second journey</span>
-                </>
-              )}
-            </button>
-            {arrived && (
-              <>
-                <button type="button" className="text-button" onClick={startPreview}>
-                  <RotateCcw size={15} aria-hidden="true" />
-                  <span>Replay the journey</span>
-                </button>
-                <button type="button" className="primary compact-primary" onClick={() => setModal('begin')}>
-                  <span>Start 2027</span>
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              className="icon-button leave-button"
-              aria-label="Leave the train"
-              onClick={() => setModal('leave')}
-            >
-              <LogOut size={17} aria-hidden="true" />
             </button>
           </div>
-        )}
-
-        <footer className="dock-footer">
-          <span className="dock-privacy">
-            <Feather size={13} aria-hidden="true" />
-            <span>
-              {phase === 'landing'
-                ? 'Leave a little behind. Take a little hope with you.'
-                : 'Your words stay private on this device.'}
-            </span>
-          </span>
-          <span className="dock-years">
-            2026 <Heart size={11} aria-hidden="true" /> 2027
-          </span>
-          <span className="device-note">
-            {preview !== null
-              ? 'Preview pauses when hidden. Real midnight unchanged.'
-              : `Ends at midnight (${config.zone.replaceAll('_', ' ')})`}
-            {' · '}
-            <button type="button" className="text-button inline-about" onClick={() => setModal('about')}>
-              About & privacy
-            </button>
-          </span>
-        </footer>
-      </section>
+        </section>
+      )}
 
       <div className="toast" role="status" aria-live="polite">
         {modal === null ? notice.text : ''}
@@ -885,11 +918,26 @@ export default function App() {
           <p className="modal-subtitle">Save a keepsake pass or invite someone to board their own train.</p>
           <TicketCard
             config={config}
-            alias={includeAlias ? alias || 'Passenger' : ''}
-            wish={includeWish ? reflection.carry : ''}
+            alias={includeAlias ? alias.trim() || 'Passenger' : ''}
+            wish={includeWish ? reflection.carry.trim() : ''}
             arrived={arrived}
           />
           <p className="secondary-note">Seat numbers are decorative. This is a symbolic journey.</p>
+          <label className="field ticket-name-field">
+            Name on ticket <span>optional · stays on this device</span>
+            <input
+              name="ticketAlias"
+              autoComplete="off"
+              placeholder="Type your name to print on the ticket…"
+              value={alias}
+              onChange={e => {
+                const next = trimText(e.target.value, 24);
+                setAlias(next);
+                setDraftAlias(next);
+                if (next.trim()) setIncludeAlias(true);
+              }}
+            />
+          </label>
           <div className="share-consent">
             <label className="check-label">
               <input type="checkbox" checked={includeAlias} onChange={e => setIncludeAlias(e.target.checked)} />
@@ -990,6 +1038,7 @@ export default function App() {
               className="primary"
               onClick={() => {
                 setPhase('landing');
+                setMinimalMode(false);
                 setCameraMode('exterior');
                 realRide();
                 setModal(null);
@@ -1017,7 +1066,7 @@ export default function App() {
             type="button"
             className="primary full"
             onClick={() => {
-              setIncludeAlias(false);
+              setIncludeAlias(Boolean(alias.trim()));
               setIncludeWish(false);
               setModal('share');
             }}

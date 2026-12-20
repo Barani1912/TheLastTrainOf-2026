@@ -51,11 +51,16 @@ describe('public share contract', () => {
     expect(Object.keys(decoded!)).toEqual(['v', 'route', 'zone', 'seatTheme', 'seed']);
   });
 
-  it.each(['snow', 'rain', 'coast', 'country'] as Route[])('roundtrips route %s within URL length budget', route => {
+  it.each(['snow', 'rain', 'country'] as Route[])('roundtrips route %s within URL length budget', route => {
     const cfg = { ...defaultConfig(), route, seatTheme: 'rose' as Theme, seed: 0xffffffff };
     const hash = '#ride=' + encodeConfig(cfg);
     expect(hash.length).toBeLessThan(1024);
     expect(decodeConfig(hash)).toEqual(cfg);
+  });
+
+  it('gracefully maps retired legacy coast route links to snow', () => {
+    const legacy = '#ride=' + btoa(JSON.stringify({ v: 1, route: 'coast', zone: 'UTC', seatTheme: 'amber', seed: 42 }));
+    expect(decodeConfig(legacy)).toEqual({ v: 1, route: 'snow', zone: 'UTC', seatTheme: 'amber', seed: 42 });
   });
 
   it.each(['#ride=???', '#ride=' + 'x'.repeat(2000), '#ride=bnVsbA', '#ride=eyJ2IjoyfQ', '#other=abc'])(
@@ -94,8 +99,7 @@ describe('periodic endless railway and terrain geometry', () => {
     expect(trackX(0)).toBeCloseTo(trackX(LOOP_LEN), 6);
     expect(trackSlope(0)).toBeCloseTo(trackSlope(LOOP_LEN), 6);
     for (const x of [-40, -10, 0, 12, 45]) {
-      expect(terrainHeight(0, x, false)).toBeCloseTo(terrainHeight(LOOP_LEN, x, false), 6);
-      expect(terrainHeight(0, x, true)).toBeCloseTo(terrainHeight(LOOP_LEN, x, true), 6);
+      expect(terrainHeight(0, x)).toBeCloseTo(terrainHeight(LOOP_LEN, x), 6);
     }
   });
 
@@ -107,10 +111,10 @@ describe('periodic endless railway and terrain geometry', () => {
     }
   });
 
-  it('defines a sunken gorge strictly inside the viaduct span and all four routes exist', () => {
+  it('defines a sunken gorge strictly inside the viaduct span and all three routes exist', () => {
     expect(gorgeFactor(0)).toBe(0);
     expect(gorgeFactor(136)).toBe(1);
-    expect(Object.keys(routes)).toEqual(['snow', 'rain', 'coast', 'country']);
+    expect(Object.keys(routes)).toEqual(['snow', 'rain', 'country']);
     expect(trackAngle(0)).toBeCloseTo(trackAngle(LOOP_LEN), 6);
   });
 });
@@ -163,7 +167,7 @@ describe('all IANA zones and TrainAudio state machine', () => {
       createBufferSource = vi.fn(() => ({ buffer: null, loop: false, connect: vi.fn(), start: vi.fn(), stop: vi.fn() }));
       createOscillator = vi.fn(() => ({
         type: 'sine',
-        frequency: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+        frequency: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
         connect: vi.fn(),
         start: vi.fn(),
         stop: vi.fn(),
@@ -192,8 +196,17 @@ describe('all IANA zones and TrainAudio state machine', () => {
       expect(gains[0].value).toBe(0.42);
       audio.playWhistle();
       audio.playArrivalChime();
+      const gainsBeforeBurst = gains.length;
+      audio.playFireworkBurst();
+      expect(gains.length).toBeGreaterThan(gainsBeforeBurst);
+      // Rate-limited within 320ms
+      const gainsAfterBurst = gains.length;
+      audio.playFireworkBurst();
+      expect(gains.length).toBe(gainsAfterBurst);
       audio.stop();
       expect(gains[0].value).toBe(0);
+      audio.playFireworkBurst();
+      expect(gains.length).toBe(gainsAfterBurst);
       audio.close();
     } finally {
       vi.unstubAllGlobals();

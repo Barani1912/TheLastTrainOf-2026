@@ -3,7 +3,6 @@ import { Temporal } from '@js-temporal/polyfill';
 export const routes = {
   snow: { name: 'Snowfall express', short: 'Snow', description: 'Pine forests, quiet mountains, a little winter magic.', icon: '❄', color: '#aec6d6' },
   rain: { name: 'Midnight rain', short: 'Rain', description: 'Rain on the glass. Nowhere else you need to be.', icon: '☂', color: '#8aa7bb' },
-  coast: { name: 'Moonlit coast', short: 'Coast', description: 'Silver waves and a horizon full of possibility.', icon: '≈', color: '#88c2be' },
   country: { name: 'Quiet countryside', short: 'Country', description: 'Rolling hills and the warm glow of faraway homes.', icon: '♧', color: '#aebda2' },
 } as const;
 export type Route = keyof typeof routes;
@@ -46,8 +45,11 @@ export function decodeConfig(hash: string): Config | null {
     const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     if (!value || typeof value !== 'object') return null;
     const x = value as Record<string, unknown>;
-    if (x.v !== 1 || typeof x.route !== 'string' || !Object.hasOwn(routes, x.route) || !validZone(x.zone) || !['amber', 'sage', 'rose'].includes(String(x.seatTheme)) || typeof x.seed !== 'number' || !Number.isInteger(x.seed) || x.seed < 0 || x.seed > 0xffffffff) return null;
-    return { v: 1, route: x.route as Route, zone: x.zone, seatTheme: x.seatTheme as Theme, seed: x.seed };
+    if (x.v !== 1 || typeof x.route !== 'string' || !validZone(x.zone) || !['amber', 'sage', 'rose'].includes(String(x.seatTheme)) || typeof x.seed !== 'number' || !Number.isInteger(x.seed) || x.seed < 0 || x.seed > 0xffffffff) return null;
+    // Gracefully map retired legacy 'coast' links to 'snow' so old shared URLs continue to work.
+    const route = x.route === 'coast' ? 'snow' : x.route;
+    if (!Object.hasOwn(routes, route)) return null;
+    return { v: 1, route: route as Route, zone: x.zone, seatTheme: x.seatTheme as Theme, seed: x.seed };
   } catch { return null; }
 }
 export function readStorage(key: string): unknown {

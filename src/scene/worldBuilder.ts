@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Route } from '../journey';
+import { buildStationCity } from './stationCityBuilder';
 import {
   HALF_LOOP,
   LOOP_LEN,
@@ -40,14 +41,6 @@ export const routePalettes: Record<Route, RoutePalette> = {
     ground: '#16232b',
     pine: '#102429',
     mountain: '#1d2d38',
-  },
-  coast: {
-    skyTop: '#071726',
-    skyHorizon: '#1c4050',
-    fog: '#1d3e4e',
-    ground: '#3c5f63',
-    pine: '#1b4041',
-    mountain: '#2f535f',
   },
   country: {
     skyTop: '#0e1626',
@@ -201,66 +194,6 @@ function buildOrganicPineGeometry(): {
   return { pineGeo, snowCapGeo };
 }
 
-function createStationSignTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 640;
-  c.height = 160;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#112f2b';
-  ctx.fillRect(0, 0, 640, 160);
-  ctx.strokeStyle = '#d7b57c';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(10, 10, 620, 140);
-  ctx.strokeStyle = '#d7b57c55';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(20, 20, 600, 120);
-  ctx.fillStyle = '#f5e6c4';
-  ctx.font = '600 48px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('STATION 2027', 320, 70);
-  ctx.fillStyle = '#d7b57c';
-  ctx.font = '500 18px sans-serif';
-  ctx.fillText('NEW BEGINNINGS · PLATFORM 01', 320, 118);
-  return new THREE.CanvasTexture(c);
-}
-
-function createClockTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f3e7ce';
-  ctx.beginPath();
-  ctx.arc(128, 128, 118, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#b39058';
-  ctx.lineWidth = 10;
-  ctx.stroke();
-  ctx.strokeStyle = '#243537';
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6;
-    ctx.lineWidth = i % 3 === 0 ? 5 : 2;
-    ctx.beginPath();
-    ctx.moveTo(128 + Math.cos(a) * 86, 128 + Math.sin(a) * 86);
-    ctx.lineTo(128 + Math.cos(a) * 102, 128 + Math.sin(a) * 102);
-    ctx.stroke();
-  }
-  ctx.lineWidth = 6;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(128, 128);
-  ctx.lineTo(128, 46);
-  ctx.moveTo(128, 128);
-  ctx.lineTo(128, 62);
-  ctx.stroke();
-  ctx.fillStyle = '#243537';
-  ctx.beginPath();
-  ctx.arc(128, 128, 8, 0, Math.PI * 2);
-  ctx.fill();
-  return new THREE.CanvasTexture(c);
-}
-
 export interface WorldEnvironment {
   update: (params: {
     travel: number;
@@ -274,10 +207,16 @@ export interface WorldEnvironment {
     chimneyWorldPos: THREE.Vector3;
   }) => void;
   spawnWishLanterns: (origin: THREE.Vector3, count?: number, windowFacing?: boolean) => void;
+  setPixelRatio: (dpr: number) => void;
   dispose: () => void;
 }
 
-export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route): WorldEnvironment {
+export function buildWorld(
+  scene: THREE.Scene,
+  seed: number,
+  initialRoute: Route,
+  onFireworkBurst?: () => void,
+): WorldEnvironment {
   const seeded = (n: number) => {
     const x = Math.sin(n * 127.1 + seed * 1.37) * 43758.5453;
     return x - Math.floor(x);
@@ -397,84 +336,47 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
   const CHUNK_COUNT = 16;
   const CHUNK_LEN = LOOP_LEN / CHUNK_COUNT;
   const landGroup = new THREE.Group();
-  const coastGroup = new THREE.Group();
-  scene.add(landGroup, coastGroup);
+  scene.add(landGroup);
 
-  const landChunks: { mesh: THREE.Mesh; uCenter: number }[] = [];
-  const coastChunks: { mesh: THREE.Mesh; uCenter: number }[] = [];
+  const landChunks: {
+    mesh: THREE.Mesh;
+    uCenter: number;
+    uStart: number;
+    baseY: Float32Array;
+    baseX: Float32Array;
+    baseZ: Float32Array;
+  }[] = [];
 
-  const makeTerrainChunk = (uStart: number, isCoast: boolean) => {
+  const makeTerrainChunk = (uStart: number) => {
     const geo = new THREE.PlaneGeometry(240, CHUNK_LEN, 44, 6);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
+    const baseY = new Float32Array(pos.count);
+    const baseX = new Float32Array(pos.count);
+    const baseZ = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
       const lx = pos.getX(i);
       const lz = pos.getZ(i);
       const u = uStart + CHUNK_LEN / 2 + lz;
-      pos.setY(i, terrainHeight(u, lx, isCoast));
+      const h = terrainHeight(u, lx);
+      pos.setY(i, h);
+      baseX[i] = lx;
+      baseZ[i] = lz;
+      baseY[i] = h;
     }
     geo.computeVertexNormals();
-    return new THREE.Mesh(geo, groundMat);
+    return { mesh: new THREE.Mesh(geo, groundMat), baseY, baseX, baseZ };
   };
 
   for (let i = 0; i < CHUNK_COUNT; i++) {
     const uStart = i * CHUNK_LEN;
     const uCenter = uStart + CHUNK_LEN / 2;
-    const land = makeTerrainChunk(uStart, false);
-    const coast = makeTerrainChunk(uStart, true);
-    landGroup.add(land);
-    coastGroup.add(coast);
-    landChunks.push({ mesh: land, uCenter });
-    coastChunks.push({ mesh: coast, uCenter });
+    const land = makeTerrainChunk(uStart);
+    landGroup.add(land.mesh);
+    landChunks.push({ mesh: land.mesh, uCenter, uStart, baseY: land.baseY, baseX: land.baseX, baseZ: land.baseZ });
   }
 
-  // --- SHIMMERING COASTAL OCEAN & LIGHTHOUSE (Coast route, spans -240..+40 so zero gap on curves) ---
-  const oceanUniforms = {
-    uTime: { value: 0 },
-    uMoonDir: { value: new THREE.Vector3(-100, 39, -108).normalize() },
-    uFogColor: { value: new THREE.Color(routePalettes[initialRoute].fog) },
-  };
-  const oceanMat = new THREE.ShaderMaterial({
-    uniforms: oceanUniforms,
-    transparent: false,
-    fog: false,
-    vertexShader: `
-      varying vec3 vWorldPos;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vWorldPos;
-      uniform float uTime;
-      uniform vec3 uMoonDir;
-      uniform vec3 uFogColor;
-      void main() {
-        vec2 p = vWorldPos.xz;
-        float w1 = sin(p.x * 0.25 + uTime * 1.1) * cos(p.y * 0.18 - uTime * 0.8);
-        float w2 = sin(p.x * 0.55 - p.y * 0.4 + uTime * 1.8);
-        vec3 n = normalize(vec3((w1 + w2 * 0.4) * 0.08, 1.0, (w2 - w1 * 0.5) * 0.08));
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec3 halfDir = normalize(uMoonDir + viewDir);
-        float spec = pow(max(dot(n, halfDir), 0.0), 48.0);
-        float shimmer = pow(max(dot(n, halfDir), 0.0), 10.0) * 0.24;
-        vec3 base = mix(vec3(0.05, 0.14, 0.21), vec3(0.11, 0.27, 0.35), 0.5 + 0.5 * w1);
-        vec3 col = base + vec3(0.75, 0.86, 0.88) * (spec * 0.9 + shimmer);
-        float dist = length(cameraPosition - vWorldPos);
-        float fogFactor = 1.0 - exp(-pow(dist * 0.0085, 2.0));
-        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  });
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(280, LOOP_LEN), oceanMat);
-  ocean.rotation.x = -Math.PI / 2;
-  ocean.position.set(-100, -3.2, 0);
-  scene.add(ocean);
-
-  // River strip inside the viaduct gorge (for Snow/Rain/Country)
+  // River strip inside the viaduct gorge
   const river = new THREE.Mesh(
     new THREE.PlaneGeometry(160, 78),
     new THREE.MeshPhongMaterial({ color: '#1b3949', shininess: 70, specular: '#7aa6bd' }),
@@ -482,53 +384,6 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
   river.rotation.x = -Math.PI / 2;
   river.position.set(0, -5.1, 0);
   scene.add(river);
-
-  // Coastal Headland Lighthouses (positioned at two points around the loop for frequent scenic sweeps)
-  const buildLighthouse = () => {
-    const lh = new THREE.Group();
-    const lhRock = new THREE.Mesh(new THREE.DodecahedronGeometry(4.5, 1), stoneMat);
-    lhRock.scale.set(1.5, 0.65, 1.4);
-    lhRock.position.y = -2.1;
-    const lhTower = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 1.65, 13, 14),
-      new THREE.MeshStandardMaterial({ color: '#e4dfd0', roughness: 0.7 }),
-    );
-    lhTower.position.y = 4.2;
-    const lhStripe = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.18, 1.38, 3.6, 14),
-      new THREE.MeshStandardMaterial({ color: '#6e282d', roughness: 0.7 }),
-    );
-    lhStripe.position.y = 4.4;
-    const lhLantern = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.6, 12), warmLampMat);
-    lhLantern.position.y = 11.4;
-    const lhCap = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.3, 12), stoneMat);
-    lhCap.position.y = 12.8;
-    const beacon = new THREE.Group();
-    beacon.position.y = 11.4;
-    const beamGeo = new THREE.ConeGeometry(6.5, 48, 16, 1, true);
-    beamGeo.translate(0, -24, 0);
-    beamGeo.rotateX(Math.PI / 2);
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: '#ffe59c',
-      transparent: true,
-      opacity: 0.09,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    const lhBeam1 = new THREE.Mesh(beamGeo, beamMat);
-    const lhBeam2 = new THREE.Mesh(beamGeo, beamMat);
-    lhBeam2.rotation.y = Math.PI;
-    beacon.add(lhBeam1, lhBeam2);
-    lh.add(lhRock, lhTower, lhStripe, lhLantern, lhCap, beacon);
-    scene.add(lh);
-    return { group: lh, beacon };
-  };
-
-  const lighthouses = [
-    { ...buildLighthouse(), u0: 36, x: -34 },
-    { ...buildLighthouse(), u0: 192, x: -42 },
-  ];
 
   // --- DYNAMIC CURVED 3D STEEL RAILS & GRAVEL BALLAST EMBANKMENT ---
   const RAIL_SEGS = 112;
@@ -690,7 +545,7 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
   snowCaps.frustumCulled = false;
   scene.add(trees, snowCaps);
 
-  type TreeRec = { u0: number; x: number; yLand: number; yCoast: number; scale: number; rotY: number; coastHide: boolean };
+  type TreeRec = { u0: number; x: number; yLand: number; scale: number; rotY: number };
   const treeRecords: TreeRec[] = [];
   for (let i = 0; i < TREE_COUNT; i++) {
     const u0 = seeded(i + 500) * LOOP_LEN;
@@ -700,17 +555,15 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
     const x = cx + dx;
     const onGorge = gorgeFactor(u0) > 0.12 && Math.abs(dx) < 18;
     const scale = onGorge ? 0.01 : 0.72 + seeded(i + 800) * 1.15;
-    const yLand = terrainHeight(u0, x, false) - 0.48;
-    const yCoast = terrainHeight(u0, x, true) - 0.48;
-    const coastHide = dx < -2.5;
-    treeRecords.push({ u0, x, yLand, yCoast, scale, rotY: seeded(i + 900) * Math.PI * 2, coastHide });
+    const yLand = terrainHeight(u0, x) - 0.48;
+    treeRecords.push({ u0, x, yLand, scale, rotY: seeded(i + 900) * Math.PI * 2 });
   }
 
-  // --- TRACKSIDE TELEGRAPH / SIGNAL POLES (strictly on dry embankment, never on viaduct or ocean) ---
+  // --- TRACKSIDE TELEGRAPH / SIGNAL POLES (strictly on dry embankment, never on viaduct) ---
   const POLE_COUNT = 16;
   const poleGroup = new THREE.Group();
   scene.add(poleGroup);
-  const poles: { group: THREE.Group; u0: number; xLand: number; xCoast: number; onViaduct: boolean }[] = [];
+  const poles: { group: THREE.Group; u0: number; xLand: number; onViaduct: boolean }[] = [];
   for (let i = 0; i < POLE_COUNT; i++) {
     const u0 = (i / POLE_COUNT) * LOOP_LEN;
     const onViaduct = gorgeFactor(u0) > 0.04;
@@ -728,7 +581,6 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
       group: g,
       u0,
       xLand: trackX(u0) - 3.6,
-      xCoast: trackX(u0) + 3.8,
       onViaduct,
     });
   }
@@ -762,92 +614,11 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
     cottages.push({ group: g, snowRoof, u0, x, dx });
   }
 
-  // --- GRAND STATION 2027 (framed cleanly in both Outside & Window Seat views, zero overlap) ---
-  const station = new THREE.Group();
-  scene.add(station);
-  const platMat = new THREE.MeshLambertMaterial({ color: '#4f5d63' });
-  const platEdgeMat = new THREE.MeshLambertMaterial({ color: '#d7c39a' });
-  const canopyWoodMat = new THREE.MeshLambertMaterial({ color: '#263837' });
-
-  const stationPlatform = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.05, 34), platMat);
-  stationPlatform.position.set(-4.7, 0.42, -3.0);
-  const stationCoping = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 34), platEdgeMat);
-  stationCoping.position.set(-2.02, 0.92, -3.0);
-  station.add(stationPlatform, stationCoping);
-
-  for (const pz of [-14, -7, 0, 7]) {
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 4.1, 8), poleMat);
-    col.position.set(-6.9, 2.95, pz);
-    station.add(col);
-  }
-  const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.22, 30), canopyWoodMat);
-  canopyRoof.position.set(-5.0, 5.05, -2.5);
-  canopyRoof.rotation.z = 0.08;
-  station.add(canopyRoof);
-
-  const stationHaloTex = createSoftCircleTexture('rgba(255,212,130,0.65)', 'rgba(255,172,72,0.2)', 'rgba(255,150,50,0)');
-  const stationHaloMat = new THREE.SpriteMaterial({
-    map: stationHaloTex,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  for (const lz of [-11, -4.5, 2, 8.5]) {
-    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 6), poleMat);
-    cord.position.set(-2.9, 4.62, lz);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), warmLampMat);
-    orb.position.set(-2.9, 4.28, lz);
-    const halo = new THREE.Sprite(stationHaloMat);
-    halo.scale.set(3.2, 3.2, 1);
-    halo.position.set(-2.9, 4.28, lz);
-    station.add(cord, orb, halo);
-  }
-
-  const signTex = createStationSignTexture();
-  const signMaterials = [
-    new THREE.MeshBasicMaterial({ map: signTex }),
-    new THREE.MeshBasicMaterial({ map: signTex }),
-    canopyWoodMat,
-    canopyWoodMat,
-    canopyWoodMat,
-    canopyWoodMat,
-  ];
-  // 1) Hanging marquee signboard suspended cleanly beneath canopy above tender/cab (centered at stationZ=-4 -> world z=-0.2)
-  const signBoardMain = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 4.6), signMaterials);
-  signBoardMain.position.set(-3.4, 4.18, 3.8);
-  station.add(signBoardMain);
-  for (const bz of [2.1, 5.5]) {
-    const bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 6), poleMat);
-    bracket.position.set(-3.4, 4.86, bz);
-    station.add(bracket);
-  }
-
-  // 2) Graceful platform signboard centered directly in Coach 1's Window Seat view (stationZ=-4 -> world z=-6.5)
-  const signBoardWindow = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.78, 3.1), signMaterials);
-  signBoardWindow.position.set(-5.2, 2.86, -2.5);
-  station.add(signBoardWindow);
-  for (const bz of [-3.8, -1.2]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.9, 6), poleMat);
-    post.position.set(-5.2, 1.88, bz);
-    station.add(post);
-  }
-
-  // Station Clock (00:00) suspended visibly below canopy edge
-  const clockTex = createClockTexture();
-  const clockFace = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.55, 0.55, 0.12, 24),
-    [poleMat, new THREE.MeshBasicMaterial({ map: clockTex }), new THREE.MeshBasicMaterial({ map: clockTex })],
-  );
-  clockFace.rotation.z = Math.PI / 2;
-  clockFace.position.set(-3.0, 4.15, 0.4);
-  station.add(clockFace);
-
-  const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.1, 2.4), platEdgeMat);
-  benchSeat.position.set(-5.8, 1.38, -6.2);
-  const benchBack = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.6, 2.4), platEdgeMat);
-  benchBack.position.set(-6.1, 1.72, -6.2);
-  station.add(benchSeat, benchBack);
+  // --- GRAND STATION 2027 ALPINE TERMINUS, CATHEDRAL & COMPLETE WINTER CITY ---
+  const stationCity = buildStationCity(initialRoute, seed);
+  const station = stationCity.group;
   station.visible = false;
+  scene.add(station);
 
   // --- VOLUMETRIC BILLOWING LOCOMOTIVE STEAM ---
   const STEAM_COUNT = 64;
@@ -1014,6 +785,483 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
     }
   };
 
+  // --- REALISTIC MULTI-STAGE SKY FIREWORKS (single Points draw call + sky flash sprites) ---
+  const fireworkGroup = new THREE.Group();
+  fireworkGroup.visible = false;
+  scene.add(fireworkGroup);
+
+  const MAX_FW_PARTICLES = 2600;
+  const fwPos = new Float32Array(MAX_FW_PARTICLES * 3);
+  const fwCol = new Float32Array(MAX_FW_PARTICLES * 3);
+  const fwAlpha = new Float32Array(MAX_FW_PARTICLES);
+  const fwSize = new Float32Array(MAX_FW_PARTICLES);
+
+  type FwParticle = {
+    active: boolean;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    maxLife: number;
+    drag: number;
+    gravity: number;
+    size: number;
+    r0: number;
+    g0: number;
+    b0: number;
+    r1: number;
+    g1: number;
+    b1: number;
+    twinklePhase: number;
+    twinkleAmt: number;
+  };
+  const fwParticles: FwParticle[] = Array.from({ length: MAX_FW_PARTICLES }, () => ({
+    active: false,
+    x: 0,
+    y: -100,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    life: 0,
+    maxLife: 1,
+    drag: 1.8,
+    gravity: 3.4,
+    size: 1.4,
+    r0: 1,
+    g0: 0.9,
+    b0: 0.7,
+    r1: 1,
+    g1: 0.5,
+    b1: 0.2,
+    twinklePhase: 0,
+    twinkleAmt: 0,
+  }));
+  let fwCursor = 0;
+
+  const fwGeo = new THREE.BufferGeometry();
+  const fwPosAttr = new THREE.BufferAttribute(fwPos, 3);
+  const fwColAttr = new THREE.BufferAttribute(fwCol, 3);
+  const fwAlphaAttr = new THREE.BufferAttribute(fwAlpha, 1);
+  const fwSizeAttr = new THREE.BufferAttribute(fwSize, 1);
+  fwPosAttr.setUsage(THREE.DynamicDrawUsage);
+  fwColAttr.setUsage(THREE.DynamicDrawUsage);
+  fwAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+  fwSizeAttr.setUsage(THREE.DynamicDrawUsage);
+  fwGeo.setAttribute('position', fwPosAttr);
+  fwGeo.setAttribute('aColor', fwColAttr);
+  fwGeo.setAttribute('aAlpha', fwAlphaAttr);
+  fwGeo.setAttribute('aSize', fwSizeAttr);
+
+  const fwMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    uniforms: { uPixelRatio: { value: Math.min(devicePixelRatio, 1.75) } },
+    vertexShader: `
+      attribute vec3 aColor;
+      attribute float aAlpha;
+      attribute float aSize;
+      varying vec3 vColor;
+      varying float vAlpha;
+      uniform float uPixelRatio;
+      void main() {
+        vColor = aColor;
+        vAlpha = aAlpha;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(aSize * uPixelRatio * (280.0 / max(14.0, -mvPosition.z)), 1.5, 44.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        if (vAlpha <= 0.004) discard;
+        vec2 uv = gl_PointCoord - vec2(0.5);
+        float d = length(uv) * 2.0;
+        if (d > 1.0) discard;
+        float core = exp(-d * d * 11.0);
+        float halo = exp(-d * d * 3.0) * 0.62;
+        vec3 col = mix(vColor, vec3(1.0, 0.97, 0.9), core * 0.72);
+        gl_FragColor = vec4(col, (core + halo) * vAlpha);
+      }
+    `,
+  });
+  const fwPoints = new THREE.Points(fwGeo, fwMat);
+  fwPoints.frustumCulled = false;
+  fireworkGroup.add(fwPoints);
+
+  const fwPalettes: [string, string][] = [
+    ['#ffe699', '#e6841c'], // Champagne Brocade Gold
+    ['#ff3b56', '#ffd26b'], // Crimson Ruby & Gold
+    ['#2ef2a4', '#fff0b3'], // Emerald Mint & Pearl
+    ['#54b9ff', '#eef7ff'], // Sapphire Blue & Silver
+    ['#ff6ad5', '#9d6dff'], // Orchid Rose & Royal Violet
+    ['#ff7840', '#58f0e0'], // Coral Peach & Aqua
+    ['#fff7d6', '#ffbc5e'], // Warm Ivory Chrysanthemum
+  ];
+
+  const FW_SHELL_POOL = 14;
+  type FwShell = {
+    active: boolean;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    trailAcc: number;
+    flashLife: number;
+    flashSprite: THREE.Sprite;
+    paletteIdx: number;
+    style: number;
+  };
+  const fwFlashTex = createSoftCircleTexture('rgba(255,255,255,0.9)', 'rgba(255,230,190,0.32)', 'rgba(255,200,150,0)');
+  const fwShells: FwShell[] = Array.from({ length: FW_SHELL_POOL }, () => {
+    const mat = new THREE.SpriteMaterial({
+      map: fwFlashTex,
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.visible = false;
+    fireworkGroup.add(sprite);
+    return {
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      trailAcc: 0,
+      flashLife: 0,
+      flashSprite: sprite,
+      paletteIdx: 0,
+      style: 0,
+    };
+  });
+
+  const emitFwParticle = (
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    maxLife: number,
+    drag: number,
+    gravity: number,
+    size: number,
+    c0: THREE.Color,
+    c1: THREE.Color,
+    twinkleAmt: number,
+  ) => {
+    const p = fwParticles[fwCursor % MAX_FW_PARTICLES];
+    fwCursor++;
+    p.active = true;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.life = 0;
+    p.maxLife = maxLife;
+    p.drag = drag;
+    p.gravity = gravity;
+    p.size = size;
+    p.r0 = c0.r;
+    p.g0 = c0.g;
+    p.b0 = c0.b;
+    p.r1 = c1.r;
+    p.g1 = c1.g;
+    p.b1 = c1.b;
+    p.twinklePhase = Math.random() * Math.PI * 2;
+    p.twinkleAmt = twinkleAmt;
+  };
+
+  const fwCol0 = new THREE.Color();
+  const fwCol1 = new THREE.Color();
+  const fwGoldCore = new THREE.Color('#fff1c9');
+  const fwTrailEnd = new THREE.Color('#d97926');
+
+  const launchFireworkShell = (immediateApex = false) => {
+    const slot = fwShells.find(s => !s.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.paletteIdx = Math.floor(Math.random() * fwPalettes.length);
+    slot.style = Math.floor(Math.random() * 5);
+    // Hero sky behind the Cathedral & city (70%), plus flanking 360° sky arcs (30%) so every orbit angle has bursts
+    const heroArc = Math.random() < 0.72;
+    let launchX: number;
+    let launchZ: number;
+    if (heroArc) {
+      launchX = -(38 + Math.random() * 44);
+      launchZ = -56 + Math.random() * 104;
+    } else {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 46 + Math.random() * 32;
+      launchX = -20 + Math.cos(ang) * rad;
+      launchZ = -2 + Math.sin(ang) * rad;
+    }
+    if (immediateApex) {
+      slot.x = launchX;
+      slot.y = 26 + Math.random() * 16;
+      slot.z = launchZ;
+      slot.vx = 0;
+      slot.vy = 0.1;
+      slot.vz = 0;
+    } else {
+      slot.x = launchX;
+      slot.y = 6.0 + Math.random() * 3.0;
+      slot.z = launchZ;
+      slot.vx = (Math.random() - 0.5) * 3.6;
+      slot.vy = 23.5 + Math.random() * 7.5;
+      slot.vz = (Math.random() - 0.5) * 3.6;
+    }
+    slot.trailAcc = 0;
+  };
+
+  const detonateFireworkShell = (shell: FwShell) => {
+    const [hex0, hex1] = fwPalettes[shell.paletteIdx];
+    fwCol0.set(hex0);
+    fwCol1.set(hex1);
+
+    shell.flashLife = 0.36;
+    shell.flashSprite.position.set(shell.x, shell.y, shell.z);
+    shell.flashSprite.scale.set(22, 22, 1);
+    (shell.flashSprite.material as THREE.SpriteMaterial).color.copy(fwCol0);
+    (shell.flashSprite.material as THREE.SpriteMaterial).opacity = 0.72;
+    shell.flashSprite.visible = true;
+
+    const style = shell.style;
+    if (style === 1) {
+      // Golden Brocade Willow (long-trailing warm gold arcs)
+      const count = 115;
+      fwCol0.set('#ffe594');
+      fwCol1.set('#cc6a16');
+      for (let i = 0; i < count; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 7.5 + Math.random() * 6.0;
+        const vx = Math.sin(phi) * Math.cos(theta) * spd;
+        const vy = Math.cos(phi) * spd + 1.5;
+        const vz = Math.sin(phi) * Math.sin(theta) * spd;
+        emitFwParticle(shell.x, shell.y, shell.z, vx, vy, vz, 2.3 + Math.random() * 0.7, 1.35, 4.2, 2.8, fwCol0, fwCol1, 0.35);
+      }
+    } else if (style === 2) {
+      // Saturn Double Ring + contrasting bright core
+      const ringCount = 78;
+      const tiltX = (Math.random() - 0.5) * 0.7;
+      const tiltZ = (Math.random() - 0.5) * 0.7;
+      for (let i = 0; i < ringCount; i++) {
+        const a = (i / ringCount) * Math.PI * 2;
+        const spd = 11.5 + (Math.random() - 0.5) * 1.1;
+        const rx = Math.cos(a) * spd;
+        const rz = Math.sin(a) * spd;
+        const ry = rx * Math.sin(tiltZ) + rz * Math.sin(tiltX);
+        emitFwParticle(shell.x, shell.y, shell.z, rx, ry, rz, 1.65 + Math.random() * 0.4, 2.1, 2.8, 3.0, fwCol0, fwCol1, 0.2);
+      }
+      for (let i = 0; i < 40; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 4.2 + Math.random() * 2.5;
+        emitFwParticle(
+          shell.x,
+          shell.y,
+          shell.z,
+          Math.sin(phi) * Math.cos(theta) * spd,
+          Math.cos(phi) * spd,
+          Math.sin(phi) * Math.sin(theta) * spd,
+          1.4 + Math.random() * 0.35,
+          2.0,
+          2.6,
+          2.6,
+          fwCol1,
+          fwGoldCore,
+          0.55,
+        );
+      }
+    } else if (style === 4) {
+      // Radiant Palm / Crossette Starburst (vivid golden-tinted arms + colorful secondary sparkles)
+      const arms = 10;
+      for (let a = 0; a < arms; a++) {
+        const theta = (a / arms) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+        const phi = 0.55 + Math.random() * 1.45;
+        const dirX = Math.sin(phi) * Math.cos(theta);
+        const dirY = Math.cos(phi) + 0.35;
+        const dirZ = Math.sin(phi) * Math.sin(theta);
+        for (let seg = 0; seg < 6; seg++) {
+          const spd = 6.5 + seg * 1.65;
+          emitFwParticle(
+            shell.x,
+            shell.y,
+            shell.z,
+            dirX * spd,
+            dirY * spd,
+            dirZ * spd,
+            1.6 + seg * 0.14,
+            1.75,
+            3.8,
+            3.2 - seg * 0.22,
+            seg > 3 ? fwCol0 : fwGoldCore,
+            fwCol1,
+            0.45,
+          );
+        }
+      }
+      for (let i = 0; i < 42; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 4.5 + Math.random() * 4.5;
+        emitFwParticle(
+          shell.x,
+          shell.y,
+          shell.z,
+          Math.sin(phi) * Math.cos(theta) * spd,
+          Math.cos(phi) * spd + 0.8,
+          Math.sin(phi) * Math.sin(theta) * spd,
+          1.4 + Math.random() * 0.4,
+          2.1,
+          3.0,
+          2.5,
+          fwCol0,
+          fwCol1,
+          0.6,
+        );
+      }
+    } else {
+      // Peony (style 0) or Strobe Glitter Chrysanthemum (style 3) with inner trailing embers
+      const count = 128;
+      const isStrobe = style === 3;
+      for (let i = 0; i < count; i++) {
+        const u = (i + 0.5) / count;
+        const phi = Math.acos(1 - 2 * u);
+        const theta = Math.PI * (1 + Math.sqrt(5)) * i + (Math.random() - 0.5) * 0.25;
+        const spd = (isStrobe ? 11.2 : 9.8) + Math.random() * 5.0;
+        const vx = Math.sin(phi) * Math.cos(theta) * spd;
+        const vy = Math.cos(phi) * spd + 1.0;
+        const vz = Math.sin(phi) * Math.sin(theta) * spd;
+        emitFwParticle(
+          shell.x,
+          shell.y,
+          shell.z,
+          vx,
+          vy,
+          vz,
+          1.75 + Math.random() * 0.65,
+          1.9,
+          3.2,
+          isStrobe ? 3.3 : 3.0,
+          fwCol0,
+          fwCol1,
+          isStrobe ? 0.78 : 0.25,
+        );
+        if (i % 3 === 0) {
+          emitFwParticle(
+            shell.x,
+            shell.y,
+            shell.z,
+            vx * 0.72,
+            vy * 0.72,
+            vz * 0.72,
+            1.1 + Math.random() * 0.35,
+            2.4,
+            3.6,
+            1.9,
+            fwGoldCore,
+            fwCol1,
+            0.35,
+          );
+        }
+      }
+    }
+    shell.active = false;
+    onFireworkBurst?.();
+  };
+
+  let fwCooldown = 0;
+  let wasFwActive = false;
+  let lastTravel = Number.NaN;
+  let lastWorldRoute: Route | null = null;
+  let lastStationZ: number | null | undefined = undefined;
+  let carvedStationU: number | null = null;
+
+  const smoothMask = (edge0: number, edge1: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  };
+
+  const syncStationTerrainCarve = (targetStationU: number | null) => {
+    if (targetStationU === null && carvedStationU === null) return;
+    if (targetStationU !== null && carvedStationU !== null && Math.abs(wrapZ(targetStationU - carvedStationU)) < 0.5) {
+      return;
+    }
+    carvedStationU = targetStationU;
+    const su = targetStationU;
+    const sx = su !== null ? trackX(su) : 0;
+    const angle = su !== null ? trackAngle(su) : 0;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+
+    for (const chunk of landChunks) {
+      const pos = chunk.mesh.geometry.attributes.position as THREE.BufferAttribute;
+      let changed = false;
+      for (let i = 0; i < pos.count; i++) {
+        const origY = chunk.baseY[i];
+        let nextY = origY;
+        if (su !== null) {
+          const u = chunk.uCenter + chunk.baseZ[i];
+          const dzWorld = wrapZ(u - su);
+          if (Math.abs(dzWorld) < 116) {
+            const dxWorld = chunk.baseX[i] - sx;
+            const localX = dxWorld * cosA - dzWorld * sinA;
+            const localZ = dxWorld * sinA + dzWorld * cosA;
+            if (localX < -1.5 && localX > -104 && localZ > -92 && localZ < 82) {
+              const mx = Math.min(smoothMask(-1.5, -5.5, localX), 1 - smoothMask(-90, -104, localX));
+              const mz = Math.min(smoothMask(-92, -74, localZ), 1 - smoothMask(64, 82, localZ));
+              const mask = mx * mz;
+              if (mask > 0.001) {
+                const targetTerraceY = localX > -33 ? -0.24 : Math.min(8.5, (Math.abs(localX) - 33) * 0.12 - 0.2);
+                nextY = Math.min(origY, THREE.MathUtils.lerp(origY, targetTerraceY, mask));
+              }
+            }
+            // Fill any sunken river/pond depression near Station 2027 with smooth natural snow/ground
+            if (origY < -0.18 && Math.abs(localX) < 92) {
+              const fillZMask = 1 - smoothMask(76, 116, Math.abs(dzWorld));
+              const fillXMask = 1 - smoothMask(62, 92, Math.abs(localX));
+              const fillMask = fillZMask * fillXMask;
+              if (fillMask > 0.001) {
+                const distFromTrack = Math.abs(chunk.baseX[i] - trackX(u));
+                const softSlope = Math.min(2.2, Math.max(0, (distFromTrack - 8) * 0.045));
+                const fillY = -0.18 + softSlope;
+                nextY = Math.max(nextY, THREE.MathUtils.lerp(origY, fillY, fillMask));
+              }
+            }
+          }
+        }
+        if (Math.abs(pos.getY(i) - nextY) > 1e-4) {
+          pos.setY(i, nextY);
+          changed = true;
+        }
+      }
+      if (changed) {
+        pos.needsUpdate = true;
+        chunk.mesh.geometry.computeVertexNormals();
+      }
+    }
+  };
+
   const dummy = new THREE.Object3D();
   const targetColor = new THREE.Color();
 
@@ -1040,98 +1288,245 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
     pineMat.color.lerp(targetColor.set(pal.pine), blend);
     mountainMatFar.color.lerp(targetColor.set(pal.mountain), blend);
 
-    const isCoast = route === 'coast';
     const isSnow = route === 'snow';
     const isRain = route === 'rain';
     const isCountry = route === 'country';
 
-    landGroup.visible = !isCoast;
-    coastGroup.visible = isCoast;
-    ocean.visible = isCoast;
-    for (const lh of lighthouses) lh.group.visible = isCoast;
-    river.visible = !isCoast;
+    landGroup.visible = true;
+    const hideRiverForStation = stationZ !== null && Math.abs(wrapZ(136 - (stationZ + travel))) < 118;
+    river.visible = !hideRiverForStation;
 
     snowCaps.visible = isSnow;
-    aurora.visible = isSnow || isCoast;
+    aurora.visible = isSnow;
     auroraMat.uniforms.uTime.value = time;
-    auroraMat.uniforms.uOpacity.value = isSnow ? 1.0 : 0.48;
-    oceanUniforms.uTime.value = time;
-    oceanUniforms.uFogColor.value.copy((scene.fog as THREE.FogExp2).color);
+    auroraMat.uniforms.uOpacity.value = isSnow ? 1.0 : 0.0;
 
     snowPoints.visible = isSnow;
     rainLines.visible = isRain;
     fireflyPoints.visible = isCountry;
 
-    for (const chunk of landChunks) chunk.mesh.position.z = wrapZ(chunk.uCenter - travel);
-    for (const chunk of coastChunks) chunk.mesh.position.z = wrapZ(chunk.uCenter - travel);
+    const worldMoved = Math.abs(travel - lastTravel) > 1e-5 || route !== lastWorldRoute || stationZ !== lastStationZ;
+    if (worldMoved) {
+      lastTravel = travel;
+      lastWorldRoute = route;
+      lastStationZ = stationZ;
 
-    river.position.z = wrapZ(136 - travel);
+      for (const chunk of landChunks) chunk.mesh.position.z = wrapZ(chunk.uCenter - travel);
 
-    updateTrackRibbons(travel);
+      river.position.z = wrapZ(136 - travel);
 
-    for (let i = 0; i < TIE_COUNT; i++) {
-      const rec = tieRecords[i];
-      dummy.position.set(rec.x, 0.18, wrapZ(rec.u0 - travel));
-      dummy.rotation.set(0, rec.angle, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      ties.setMatrixAt(i, dummy.matrix);
-    }
-    ties.instanceMatrix.needsUpdate = true;
+      updateTrackRibbons(travel);
 
-    for (const v of viaductUnits) {
-      v.pier.position.set(trackX(v.u0), 0, wrapZ(v.u0 - travel));
-      if (v.span && v.spanU !== undefined) {
-        v.span.position.set(trackX(v.spanU), 0, wrapZ(v.spanU - travel));
+      for (let i = 0; i < TIE_COUNT; i++) {
+        const rec = tieRecords[i];
+        dummy.position.set(rec.x, 0.18, wrapZ(rec.u0 - travel));
+        dummy.rotation.set(0, rec.angle, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ties.setMatrixAt(i, dummy.matrix);
+      }
+      ties.instanceMatrix.needsUpdate = true;
+
+      const curStationU = stationZ !== null ? stationZ + travel : null;
+      for (const v of viaductUnits) {
+        const nearSt = curStationU !== null && Math.abs(wrapZ(v.u0 - curStationU)) < 78;
+        v.pier.visible = !nearSt;
+        v.pier.position.set(trackX(v.u0), 0, wrapZ(v.u0 - travel));
+        if (v.span && v.spanU !== undefined) {
+          v.span.visible = !nearSt;
+          v.span.position.set(trackX(v.spanU), 0, wrapZ(v.spanU - travel));
+        }
+      }
+
+      const nearStationCut = stationZ !== null;
+      const xTrackNow = trackX(travel);
+      for (let i = 0; i < TREE_COUNT; i++) {
+        const r = treeRecords[i];
+        const tz = wrapZ(r.u0 - travel);
+        const relTrack = r.x - trackX(r.u0);
+        const relWorldX = r.x - xTrackNow;
+        const clearWestCourtyard = nearStationCut && Math.abs(tz - stationZ!) < 86 && relTrack < -1.0 && relTrack > -102;
+        const clearEastSightline =
+          nearStationCut &&
+          relTrack > 0 &&
+          ((Math.abs(tz - stationZ!) < 46 && relTrack < 68) ||
+            (stationZ! < 36 && tz > -34 && tz < 56 && relWorldX > -4 && relWorldX < 64));
+        const stationClear = clearWestCourtyard || clearEastSightline;
+        const s = stationClear ? 0.001 : r.scale;
+        dummy.position.set(r.x, r.yLand, tz);
+        dummy.rotation.set(0, r.rotY, 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        trees.setMatrixAt(i, dummy.matrix);
+        if (isSnow) snowCaps.setMatrixAt(i, dummy.matrix);
+      }
+      trees.instanceMatrix.needsUpdate = true;
+      if (isSnow) snowCaps.instanceMatrix.needsUpdate = true;
+
+      for (const p of poles) {
+        if (p.onViaduct) continue;
+        const pz = wrapZ(p.u0 - travel);
+        const nearStation = nearStationCut && Math.abs(pz - stationZ!) < 58;
+        p.group.visible = !nearStation;
+        if (!nearStation) {
+          const px = p.xLand;
+          p.group.position.set(px, terrainHeight(p.u0, px) - 0.1, pz);
+        }
+      }
+
+      for (const c of cottages) {
+        const z = wrapZ(c.u0 - travel);
+        const nearStation = nearStationCut && Math.abs(z - stationZ!) < 64;
+        c.group.visible = !nearStation;
+        if (!nearStation) {
+          c.group.position.set(c.x, terrainHeight(c.u0, c.x) - 0.15, z);
+          c.snowRoof.visible = isSnow;
+        }
+      }
+
+      if (stationZ !== null) {
+        station.visible = true;
+        const su = stationZ + travel;
+        station.position.set(trackX(su), 0, stationZ);
+        station.rotation.y = trackAngle(su);
+        syncStationTerrainCarve(su);
+      } else {
+        station.visible = false;
+        syncStationTerrainCarve(null);
       }
     }
 
-    for (let i = 0; i < TREE_COUNT; i++) {
-      const r = treeRecords[i];
-      const hidden = isCoast && r.coastHide;
-      const s = hidden ? 0.001 : r.scale;
-      dummy.position.set(r.x, isCoast ? r.yCoast : r.yLand, wrapZ(r.u0 - travel));
-      dummy.rotation.set(0, r.rotY, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      trees.setMatrixAt(i, dummy.matrix);
-      if (isSnow) snowCaps.setMatrixAt(i, dummy.matrix);
-    }
-    trees.instanceMatrix.needsUpdate = true;
-    if (isSnow) snowCaps.instanceMatrix.needsUpdate = true;
+    stationCity.update({
+      time,
+      dt,
+      route,
+      paused,
+      visible: stationZ !== null,
+      stationDist: stationZ ?? 999,
+      stationU: stationZ !== null ? stationZ + travel : null,
+    });
 
-    for (const p of poles) {
-      if (p.onViaduct) continue;
-      const px = isCoast ? p.xCoast : p.xLand;
-      p.group.position.set(px, terrainHeight(p.u0, px, isCoast) - 0.1, wrapZ(p.u0 - travel));
-    }
-
-    for (const c of cottages) {
-      const z = wrapZ(c.u0 - travel);
-      const nearStation = stationZ !== null && Math.abs(z - stationZ) < 24;
-      const hidden = (isCoast && c.dx < -3) || nearStation;
-      c.group.visible = !hidden;
-      if (!hidden) {
-        c.group.position.set(c.x, terrainHeight(c.u0, c.x, isCoast) - 0.15, z);
-        c.snowRoof.visible = isSnow;
+    const fwActive = arrived || (stationZ !== null && stationZ > -26 && stationZ < 85);
+    if (fwActive) {
+      fireworkGroup.visible = true;
+      if (stationZ !== null) {
+        const su = stationZ + travel;
+        fireworkGroup.position.set(trackX(su), 0, stationZ);
+        fireworkGroup.rotation.y = trackAngle(su);
+      } else {
+        fireworkGroup.position.set(trackX(travel), 0, -4.0);
+        fireworkGroup.rotation.y = 0;
       }
-    }
 
-    if (isCoast) {
-      for (const lh of lighthouses) {
-        lh.group.position.set(lh.x, -1.0, wrapZ(lh.u0 - travel));
-        lh.beacon.rotation.y = time * 0.72;
+      if (!wasFwActive) {
+        launchFireworkShell(true);
+        launchFireworkShell(true);
+        launchFireworkShell(false);
+        fwCooldown = 0.28;
       }
-    }
 
-    if (stationZ !== null) {
-      station.visible = true;
-      const su = stationZ + travel;
-      station.position.set(trackX(su), 0, stationZ);
-      station.rotation.y = trackAngle(su);
+      if (!paused) {
+        fwCooldown -= dt;
+        if (fwCooldown <= 0) {
+          launchFireworkShell(false);
+          fwCooldown = arrived ? 0.22 + Math.random() * 0.34 : 0.55 + Math.random() * 0.55;
+        }
+
+        for (const sh of fwShells) {
+          if (sh.flashLife > 0) {
+            sh.flashLife = Math.max(0, sh.flashLife - dt);
+            const k = sh.flashLife / 0.36;
+            (sh.flashSprite.material as THREE.SpriteMaterial).opacity = k * k * 0.68;
+            const sc = 22 + (1 - k) * 18;
+            sh.flashSprite.scale.set(sc, sc, 1);
+            if (sh.flashLife <= 0) sh.flashSprite.visible = false;
+          }
+          if (!sh.active) continue;
+          sh.vy -= 10.2 * dt;
+          sh.x += sh.vx * dt;
+          sh.y += sh.vy * dt;
+          sh.z += sh.vz * dt;
+          sh.trailAcc += dt;
+          if (sh.trailAcc >= 0.024) {
+            sh.trailAcc = 0;
+            emitFwParticle(
+              sh.x + (Math.random() - 0.5) * 0.25,
+              sh.y,
+              sh.z + (Math.random() - 0.5) * 0.25,
+              (Math.random() - 0.5) * 0.8,
+              -1.2,
+              (Math.random() - 0.5) * 0.8,
+              0.38,
+              2.5,
+              2.0,
+              1.1,
+              fwGoldCore,
+              fwTrailEnd,
+              0,
+            );
+          }
+          if (sh.vy <= 0.6) {
+            detonateFireworkShell(sh);
+          }
+        }
+
+        for (let i = 0; i < MAX_FW_PARTICLES; i++) {
+          const p = fwParticles[i];
+          if (!p.active) {
+            fwAlpha[i] = 0;
+            continue;
+          }
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            p.active = false;
+            fwAlpha[i] = 0;
+            continue;
+          }
+          const dragMul = Math.exp(-p.drag * dt);
+          p.vx *= dragMul;
+          p.vy = p.vy * dragMul - p.gravity * dt;
+          p.vz *= dragMul;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.z += p.vz * dt;
+
+          const t = p.life / p.maxLife;
+          const colorBlend = Math.min(1, t * 1.25);
+          fwPos[i * 3] = p.x;
+          fwPos[i * 3 + 1] = p.y;
+          fwPos[i * 3 + 2] = p.z;
+          fwCol[i * 3] = p.r0 + (p.r1 - p.r0) * colorBlend;
+          fwCol[i * 3 + 1] = p.g0 + (p.g1 - p.g0) * colorBlend;
+          fwCol[i * 3 + 2] = p.b0 + (p.b1 - p.b0) * colorBlend;
+
+          let alpha = t < 0.08 ? t / 0.08 : Math.pow(1 - (t - 0.08) / 0.92, 1.45);
+          if (p.twinkleAmt > 0 && t > 0.42) {
+            alpha *= 1 - p.twinkleAmt * 0.55 * (0.5 + 0.5 * Math.sin(time * 28 + p.twinklePhase));
+          }
+          fwAlpha[i] = Math.max(0, alpha);
+          fwSize[i] = p.size * (1 - t * 0.42);
+        }
+        fwPosAttr.needsUpdate = true;
+        fwColAttr.needsUpdate = true;
+        fwAlphaAttr.needsUpdate = true;
+        fwSizeAttr.needsUpdate = true;
+      }
     } else {
-      station.visible = false;
+      fireworkGroup.visible = false;
+      if (wasFwActive) {
+        for (const sh of fwShells) {
+          sh.active = false;
+          sh.flashLife = 0;
+          sh.flashSprite.visible = false;
+        }
+        for (let i = 0; i < MAX_FW_PARTICLES; i++) {
+          fwParticles[i].active = false;
+          fwAlpha[i] = 0;
+        }
+        fwAlphaAttr.needsUpdate = true;
+      }
     }
+    wasFwActive = fwActive;
 
     // Seed steam along chimney plume on very first frame so frame 0 looks rich & grounded
     if (!steamSeeded) {
@@ -1242,13 +1637,12 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
 
   const dispose = () => {
     haloTex.dispose();
-    stationHaloTex.dispose();
+    fwFlashTex.dispose();
     lanternHaloTex.dispose();
     steamTex.dispose();
     snowTex.dispose();
     fireflyTex.dispose();
-    signTex.dispose();
-    clockTex.dispose();
+    stationCity.dispose();
     scene.traverse(obj => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.LineSegments || obj instanceof THREE.Sprite) {
         obj.geometry.dispose();
@@ -1258,5 +1652,10 @@ export function buildWorld(scene: THREE.Scene, seed: number, initialRoute: Route
     });
   };
 
-  return { update, spawnWishLanterns, dispose };
+  const setPixelRatio = (dpr: number) => {
+    steamMat.uniforms.uPixelRatio.value = Math.min(dpr, 1.35);
+    fwMat.uniforms.uPixelRatio.value = Math.min(dpr, 1.75);
+  };
+
+  return { update, spawnWishLanterns, setPixelRatio, dispose };
 }

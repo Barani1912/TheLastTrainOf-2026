@@ -191,7 +191,7 @@ h2 {
 
 .toast {
   position: fixed;
-  top: 86px;
+  top: 74px;
   left: 50%;
   transform: translateX(-50%);
   max-width: min(460px, calc(100% - 32px));
@@ -330,7 +330,7 @@ input[type='radio'] {
 
 .route-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 9px;
 }
 
@@ -370,10 +370,6 @@ input[type='radio'] {
 
 .route-thumbnail.rain {
   background: linear-gradient(155deg, #1b283b, #455c6e);
-}
-
-.route-thumbnail.coast {
-  background: linear-gradient(155deg, #183a4d, #488688);
 }
 
 .route-thumbnail.country {
@@ -736,16 +732,6 @@ input[type='radio'] {
   color: var(--cream);
 }
 
-@media (max-width: 1280px) {
-  .toast:not(.modal-toast) {
-    top: calc(76px + clamp(18px, 3vh, 34px) + 54px);
-    right: clamp(18px, 3.6vw, 48px);
-    left: auto;
-    transform: none;
-    max-width: min(352px, calc(100vw - 410px));
-  }
-}
-
 @media (max-width: 740px) {
   .toast {
     padding: 8px 14px;
@@ -754,11 +740,11 @@ input[type='radio'] {
     border-radius: 9px;
   }
   .toast:not(.modal-toast) {
-    top: auto;
+    top: 62px;
     right: auto;
     left: 50%;
     transform: translateX(-50%);
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: auto;
     max-width: calc(100% - 24px);
   }
   dialog {

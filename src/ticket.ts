@@ -12,7 +12,6 @@ const seatPalette: Record<Theme, { color: string; label: string }> = {
 const routeBackdrop: Record<Route, { top: string; bottom: string; accent: string }> = {
   snow: { top: '#102437', bottom: '#274b5f', accent: '#cfe4ee' },
   rain: { top: '#0f1b2a', bottom: '#223848', accent: '#9dc0d4' },
-  coast: { top: '#0e2838', bottom: '#215260', accent: '#c9e5dc' },
   country: { top: '#182233', bottom: '#374c45', accent: '#e5cc99' },
 };
 
@@ -53,55 +52,41 @@ function drawRouteVignette(c: CanvasRenderingContext2D, route: Route, x: number,
   c.fillStyle = '#f2edd7';
   c.fill();
 
-  if (route === 'coast') {
-    c.fillStyle = '#193d49';
-    c.fillRect(x, y + h * 0.62, w, h * 0.38);
-    c.strokeStyle = pal.accent;
-    c.globalAlpha = 0.42;
-    for (let r = 0; r < 6; r++) {
-      c.beginPath();
-      c.moveTo(x + w - 90 + r * 6, y + h * 0.67 + r * 6);
-      c.lineTo(x + w - 16 - r * 4, y + h * 0.67 + r * 6);
-      c.stroke();
-    }
-    c.globalAlpha = 1;
-  } else {
-    c.fillStyle = '#1b3440';
+  c.fillStyle = '#1b3440';
+  c.beginPath();
+  c.moveTo(x, y + h);
+  c.lineTo(x + w * 0.2, y + h * 0.4);
+  c.lineTo(x + w * 0.44, y + h * 0.72);
+  c.lineTo(x + w * 0.68, y + h * 0.34);
+  c.lineTo(x + w, y + h * 0.75);
+  c.lineTo(x + w, y + h);
+  c.closePath();
+  c.fill();
+
+  // Subtle pine silhouettes
+  c.fillStyle = '#132730';
+  for (let p = 0; p < 14; p++) {
+    const px = x + 18 + p * (w / 14);
+    const ph = 18 + (p % 3) * 8;
+    const py = y + h - 18;
     c.beginPath();
-    c.moveTo(x, y + h);
-    c.lineTo(x + w * 0.2, y + h * 0.4);
-    c.lineTo(x + w * 0.44, y + h * 0.72);
-    c.lineTo(x + w * 0.68, y + h * 0.34);
-    c.lineTo(x + w, y + h * 0.75);
-    c.lineTo(x + w, y + h);
+    c.moveTo(px, py - ph);
+    c.lineTo(px - 7, py);
+    c.lineTo(px + 7, py);
     c.closePath();
     c.fill();
+  }
 
-    // Subtle pine silhouettes
-    c.fillStyle = '#132730';
-    for (let p = 0; p < 14; p++) {
-      const px = x + 18 + p * (w / 14);
-      const ph = 18 + (p % 3) * 8;
-      const py = y + h - 18;
+  if (route === 'rain') {
+    c.strokeStyle = 'rgba(195, 224, 240, 0.45)';
+    c.lineWidth = 1.2;
+    for (let r = 0; r < 24; r++) {
+      const rx = x + (r * 37) % w;
+      const ry = y + (r * 23) % (h - 20);
       c.beginPath();
-      c.moveTo(px, py - ph);
-      c.lineTo(px - 7, py);
-      c.lineTo(px + 7, py);
-      c.closePath();
-      c.fill();
-    }
-
-    if (route === 'rain') {
-      c.strokeStyle = 'rgba(195, 224, 240, 0.45)';
-      c.lineWidth = 1.2;
-      for (let r = 0; r < 24; r++) {
-        const rx = x + (r * 37) % w;
-        const ry = y + (r * 23) % (h - 20);
-        c.beginPath();
-        c.moveTo(rx, ry);
-        c.lineTo(rx - 6, ry + 18);
-        c.stroke();
-      }
+      c.moveTo(rx, ry);
+      c.lineTo(rx - 6, ry + 18);
+      c.stroke();
     }
   }
 
@@ -268,6 +253,8 @@ export async function saveTicket(
 
   const format = options.format ?? 'classic';
   const arrived = Boolean(options.arrived);
+  const safeAlias = alias.trim();
+  const safeWish = wish.trim();
   const canvas = document.createElement('canvas');
   canvas.width = format === 'story' ? 1080 : 1200;
   canvas.height = format === 'story' ? 1920 : 800;
@@ -364,25 +351,25 @@ export async function saveTicket(
     c.fillText(routes[config.route].name, tx + 46, ty + 380);
     c.fillStyle = '#5c6960';
     c.font = '400 15px "DM Sans", sans-serif';
-    c.fillText(config.zone.replaceAll('_', ' '), tx + 46, ty + 406);
+    c.fillText(config.zone.replaceAll('_', ' '), tx + 46, ty + 406, 360);
 
     c.fillStyle = '#243836';
     c.font = '500 20px "DM Sans", sans-serif';
     c.fillText('01 JAN 2027 · 00:00', tx + 440, ty + 380);
     c.fillStyle = '#5c6960';
     c.font = '400 15px "DM Sans", sans-serif';
-    c.fillText('Carriage 06 · Seat 08A (symbolic)', tx + 440, ty + 406);
+    c.fillText('Carriage 06 · Seat 08A (symbolic)', tx + 440, ty + 406, 290);
 
-    if (alias) {
+    if (safeAlias) {
       c.fillStyle = '#2d403c';
       c.font = '500 16px "DM Sans", sans-serif';
-      c.fillText(`Passenger: ${alias}`, tx + 46, ty + 444, 670);
+      c.fillText(`Passenger: ${safeAlias}`, tx + 46, ty + 444, 670);
     }
 
-    const wishY = alias ? ty + 476 : ty + 456;
+    const wishY = safeAlias ? ty + 476 : ty + 456;
     const maxWishHeight = ty + th - 36 - wishY;
-    if (wish) {
-      const wrapped = wrapWishText(c, wish, 668, 25, 13, maxWishHeight);
+    if (safeWish) {
+      const wrapped = wrapWishText(c, safeWish, 668, 25, 13, maxWishHeight);
       c.fillStyle = '#233635';
       c.font = `italic ${wrapped.fontSize}px "Cormorant Garamond", Georgia, serif`;
       wrapped.lines.forEach((line, idx) => c.fillText(line, tx + 46, wishY + idx * wrapped.lineHeight));
@@ -474,8 +461,8 @@ export async function saveTicket(
 
     c.fillStyle = '#5f6b62';
     c.font = '500 18px "DM Sans", sans-serif';
-    c.fillText(`${routes[config.route].name.toUpperCase()} · CARRIAGE 06 · SEAT 08A`, W / 2, ty + 492);
-    c.fillText(`01 JAN 2027 · 00:00 · ${config.zone.replaceAll('_', ' ')}`, W / 2, ty + 528);
+    c.fillText(`${routes[config.route].name.toUpperCase()} · CARRIAGE 06 · SEAT 08A`, W / 2, ty + 492, tw - 100);
+    c.fillText(`01 JAN 2027 · 00:00 · ${config.zone.replaceAll('_', ' ')}`, W / 2, ty + 528, tw - 100);
 
     const seamY = ty + 865;
     c.setLineDash([8, 10]);
@@ -486,16 +473,16 @@ export async function saveTicket(
     c.stroke();
     c.setLineDash([]);
 
-    if (alias) {
+    if (safeAlias) {
       c.fillStyle = '#2d403c';
       c.font = '500 24px "DM Sans", sans-serif';
-      c.fillText(`Passenger: ${alias}`, W / 2, ty + 588, tw - 120);
+      c.fillText(`Passenger: ${safeAlias}`, W / 2, ty + 588, tw - 120);
     }
 
-    const storyWishY = alias ? ty + 642 : ty + 615;
+    const storyWishY = safeAlias ? ty + 642 : ty + 615;
     const storyWishMaxH = seamY - 26 - storyWishY;
-    if (wish) {
-      const wrapped = wrapWishText(c, wish, tw - 140, 36, 17, storyWishMaxH);
+    if (safeWish) {
+      const wrapped = wrapWishText(c, safeWish, tw - 140, 36, 17, storyWishMaxH);
       c.fillStyle = '#233635';
       c.font = `italic ${wrapped.fontSize}px "Cormorant Garamond", Georgia, serif`;
       wrapped.lines.forEach((line, idx) => c.fillText(line, W / 2, storyWishY + idx * wrapped.lineHeight));
@@ -532,9 +519,10 @@ export async function saveTicket(
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
+  a.rel = 'noopener';
   a.download = format === 'story' ? 'last-train-2026-story.png' : 'last-train-2026-ticket.png';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

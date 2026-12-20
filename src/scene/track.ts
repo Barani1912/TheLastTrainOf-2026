@@ -45,17 +45,11 @@ export function isOnViaduct(u: number): boolean {
   return w >= VIADUCT_START && w <= VIADUCT_END;
 }
 
-export function terrainHeight(u: number, worldX: number, isCoast = false): number {
+export function terrainHeight(u: number, worldX: number): number {
   const cx = trackX(u);
   const dx = worldX - cx;
   const absDx = Math.abs(dx);
   const gorge = gorgeFactor(u);
-
-  if (isCoast && dx < -3.6) {
-    const drop = smoothstep(3.6, 15, -dx);
-    const cliffNoise = Math.sin(u * K * 6) * 0.45 + Math.cos(u * K * 11) * 0.25;
-    return -0.25 - drop * (4.2 + cliffNoise * (1 - drop)) - gorge * 1.4;
-  }
 
   const a = u * K;
   const hillStart = dx < 0 ? 7.6 : 4.2;
